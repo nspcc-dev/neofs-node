@@ -339,7 +339,7 @@ type getECTransport struct {
 }
 
 // CopyECParentHeaderAndPayloadFromLocalFirstPart implements [getsvc.GetECRequestTransport].
-func (x *getECTransport) CopyECParentHeaderAndPayloadFromLocalFirstPart(ctx context.Context, storage *engine.StorageEngine, ruleIdx int) (bool, uint64, uint64, uint64, error) {
+func (x *getECTransport) CopyECParentHeaderAndPayloadFromLocalFirstPart(ctx context.Context, storage *engine.StorageEngine, ruleIdx int, interceptLens func(gotPartPldLen uint64, gotParentPldLen uint64) error) (bool, uint64, error) {
 	partInfo := iec.PartInfo{
 		RuleIndex: ruleIdx,
 		Index:     0,
@@ -357,19 +357,19 @@ func (x *getECTransport) CopyECParentHeaderAndPayloadFromLocalFirstPart(ctx cont
 	if err != nil {
 		var splitErr *object.SplitInfoError
 		if errors.Is(err, apistatus.ErrObjectAlreadyRemoved) || errors.As(err, &splitErr) {
-			return false, 0, 0, 0, err
+			return false, 0, err
 		}
 		if !errors.Is(err, apistatus.ErrObjectNotFound) {
 			logError("local storage failure (read EC part)", err)
 		}
-		return false, 0, 0, 0, nil
+		return false, 0, nil
 	}
 
 	defer stream.Close()
 
 	_, _, partHdrf, err := iobject.GetNonPayloadFieldBounds(buf[:prefixLen])
 	if err != nil {
-		return false, 0, 0, 0, fmt.Errorf("parse first %d bytes of object protobuf: %w", prefixLen, err)
+		return false, 0, fmt.Errorf("parse first %d bytes of object protobuf: %w", prefixLen, err)
 	}
 
 	partHdrBuf := buf[partHdrf.ValueFrom:partHdrf.To]
@@ -377,33 +377,39 @@ func (x *getECTransport) CopyECParentHeaderAndPayloadFromLocalFirstPart(ctx cont
 	typ, err := iobject.GetTypeHeader(partHdrBuf)
 	if err != nil {
 		logError("invalid local object header (get type)", err)
-		return false, 0, 0, 0, nil
+		return false, 0, nil
 	}
 	if typ == object.TypeLink {
-		return false, 0, 0, 0, getsvc.ErrLinker
+		return false, 0, getsvc.ErrLinker
 	}
 
 	partPldLen, err := iobject.GetPayloadLengthHeader(partHdrBuf)
 	if err != nil {
 		logError("invalid local object header (get payload length)", err)
-		return false, 0, 0, 0, nil
+		return false, 0, nil
 	}
 
 	parentIDf, parentSigf, parentHdrf, err := iobject.GetParentNonPayloadFieldBoundsHeader(partHdrBuf)
 	if err != nil {
 		logError("invalid local object header (get parent fields)", err)
-		return false, 0, 0, 0, nil
+		return false, 0, nil
 	}
 
 	parentPldLen, err := iobject.GetPayloadLengthHeader(partHdrBuf[parentHdrf.ValueFrom:parentHdrf.To])
 	if err != nil {
 		logError("invalid local object header (get payload length from parent header)", err)
-		return false, 0, 0, 0, nil
+		return false, 0, nil
 	}
 
 	if x.checkHeader != nil {
 		if err := x.checkHeader(ctx, partHdrBuf[parentHdrf.ValueFrom:parentHdrf.To]); err != nil {
-			return false, 0, 0, 0, err
+			return false, 0, err
+		}
+	}
+
+	if interceptLens != nil {
+		if err := interceptLens(partPldLen, parentPldLen); err != nil {
+			return false, 0, err
 		}
 	}
 
@@ -428,13 +434,13 @@ func (x *getECTransport) CopyECParentHeaderAndPayloadFromLocalFirstPart(ctx cont
 	if err != nil {
 		e, isReadError := errors.AsType[copyReadError](err)
 		if !isReadError {
-			return false, 0, 0, 0, err
+			return false, 0, err
 		}
 		logError("local storage stream failure (read EC part)", err)
-		return true, parentPldLen, partPldLen, uint64(e.written), nil
+		return true, uint64(e.written), nil
 	}
 
-	return true, parentPldLen, partPldLen, partPldLen, nil
+	return true, partPldLen, nil
 }
 
 // CopyLocalECPartRange implements [getsvc.GetECRequestTransport].
@@ -520,9 +526,8 @@ func (x *getECTransport) initGetPartRequest(needSign bool, remoteServerAPIVersio
 }
 
 // CopyECParentHeaderAndPayloadFromRemoteFirstPart implements [getsvc.GetECRequestTransport].
-func (x *getECTransport) CopyECParentHeaderAndPayloadFromRemoteFirstPart(ctx context.Context, conn clientcore.MultiAddressClient, ruleIdx int) (bool, uint64, uint64, uint64, error) {
+func (x *getECTransport) CopyECParentHeaderAndPayloadFromRemoteFirstPart(ctx context.Context, conn clientcore.MultiAddressClient, ruleIdx int, interceptLens func(gotPartPldLen uint64, gotParentPldLen uint64) error) (bool, uint64, error) {
 	var copiedHdr bool
-	var parentPldLen uint64
 	var partPldLen uint64
 	var copiedPartPld uint64
 
@@ -539,7 +544,15 @@ func (x *getECTransport) CopyECParentHeaderAndPayloadFromRemoteFirstPart(ctx con
 				return err
 			}
 
-			copiedHdr, parentPldLen, partPldLen, copiedPartPld, err = x.copyRemotePart(ctx, conn, req)
+			copiedHdr, copiedPartPld, err = x.copyRemotePart(ctx, conn, req, func(gotPartPldLen uint64, gotParentPldLen uint64) error {
+				if interceptLens != nil {
+					if err := interceptLens(gotPartPldLen, gotParentPldLen); err != nil {
+						return err
+					}
+				}
+				partPldLen = gotPartPldLen
+				return nil
+			})
 			if err != nil || copiedHdr {
 				// A connection retry must not reuse a buffer returned to the pool.
 				if needSign {
@@ -593,13 +606,13 @@ func (x *getECTransport) CopyECParentHeaderAndPayloadFromRemoteFirstPart(ctx con
 		return clientcore.ErrSkipConnection
 	})
 	if err != nil && !errors.Is(err, clientcore.ErrAllConnectionsSkipped) {
-		return false, 0, 0, 0, err
+		return false, 0, err
 	}
 
-	return copiedHdr, parentPldLen, partPldLen, copiedPartPld, nil
+	return copiedHdr, copiedPartPld, nil
 }
 
-func (x *getECTransport) copyRemotePart(ctx context.Context, conn *grpc.ClientConn, req *[]byte) (bool, uint64, uint64, uint64, error) {
+func (x *getECTransport) copyRemotePart(ctx context.Context, conn *grpc.ClientConn, req *[]byte, interceptLens func(gotPartPldLen uint64, gotParentPldLen uint64) error) (bool, uint64, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -607,11 +620,11 @@ func (x *getECTransport) copyRemotePart(ctx context.Context, conn *grpc.ClientCo
 	if err != nil {
 		err = igrpc.ConvertContextStatus(err)
 		if errors.Is(err, ctx.Err()) {
-			return false, 0, 0, 0, err
+			return false, 0, err
 		}
 		// TODO: if error is due to incorrect request, error should be returned. How to catch this?
 		x.server.log.Warn("GET object API failure (call)", zap.String("node", conn.Target()), zap.Error(err))
-		return false, 0, 0, 0, nil
+		return false, 0, nil
 	}
 
 	var copiedHdr bool
@@ -625,7 +638,7 @@ func (x *getECTransport) copyRemotePart(ctx context.Context, conn *grpc.ClientCo
 		if err = stream.RecvMsg(&respBuf); err != nil {
 			err = igrpc.ConvertContextStatus(err)
 			if errors.Is(err, ctx.Err()) {
-				return false, 0, 0, 0, err
+				return false, 0, err
 			}
 			if !errors.Is(err, io.EOF) {
 				x.server.log.Warn("GET object API failure (receive message)", zap.String("node", conn.Target()), zap.Error(err))
@@ -636,55 +649,61 @@ func (x *getECTransport) copyRemotePart(ctx context.Context, conn *grpc.ClientCo
 		code, body, err := handleResponseCodeAndBody(respBuf)
 		if err != nil {
 			respBuf.Free()
-			return false, 0, 0, 0, err
+			return false, 0, err
 		}
 
 		if code == protostatus.ObjectNotFound || code == protostatus.NodeUnderMaintenance && prog == (getStreamProgress{}) {
 			respBuf.Free()
 			if prog.headWas {
-				return false, 0, 0, 0, errors.New("received object not found status after header")
+				return false, 0, errors.New("received object not found status after header")
 			}
 			if prog.splitInfoWas {
-				return false, 0, 0, 0, errors.New("received object not found status after split info")
+				return false, 0, errors.New("received object not found status after split info")
 			}
-			return false, 0, 0, 0, nil
+			return false, 0, nil
 		}
 
 		if code != protostatus.OK {
 			if err = x.responseStream.SendMsg(respBuf); err != nil {
-				return false, 0, 0, 0, fmt.Errorf("%w: %w", getsvc.ErrResponseStreamFailure, err)
+				return false, 0, fmt.Errorf("%w: %w", getsvc.ErrResponseStreamFailure, err)
 			}
-			return false, 0, 0, 0, getsvc.ErrResponded
+			return false, 0, getsvc.ErrResponded
 		}
 
 		num, fld, err := handleGetResponseBodyOneof(&prog, body)
 		if err != nil {
 			respBuf.Free()
-			return false, 0, 0, 0, err
+			return false, 0, err
 		}
 
 		switch num {
 		default:
 			respBuf.Free()
-			return false, 0, 0, 0, errors.New("none of the supported oneof fields are specified")
+			return false, 0, errors.New("none of the supported oneof fields are specified")
 		case protoobject.FieldGetResponseBodyInit:
 			var parentID, parentSig, parentHdr iprotobuf.BuffersSlice
 			parentID, parentSig, parentHdr, parentPldLen, partPldLen, err = handleGetECPartResponseInit(fld)
 			if err != nil {
 				respBuf.Free()
-				return false, 0, 0, 0, err
+				return false, 0, err
 			}
 
 			if x.checkHeader != nil {
 				if err := x.checkHeader(ctx, parentHdr.ReadOnlyData()); err != nil {
 					respBuf.Free()
-					return false, 0, 0, 0, err
+					return false, 0, err
 				}
 			}
+
+			if err := interceptLens(partPldLen, parentPldLen); err != nil {
+				respBuf.Free()
+				return false, 0, err
+			}
+
 			err = x.server.writeInitGetResponseBuffers(x.responseStream, parentID, parentSig, parentHdr)
 			respBuf.Free()
 			if err != nil {
-				return false, 0, 0, 0, err
+				return false, 0, err
 			}
 
 			copiedHdr = true
@@ -692,24 +711,24 @@ func (x *getECTransport) copyRemotePart(ctx context.Context, conn *grpc.ClientCo
 			copiedPartPldLen += uint64(fld.Len())
 			if copiedPartPldLen > partPldLen {
 				respBuf.Free()
-				return false, 0, 0, 0, fmt.Errorf("part payload overflow: full %d bytes, copied %d", partPldLen, copiedPartPldLen)
+				return false, 0, fmt.Errorf("part payload overflow: full %d bytes, copied %d", partPldLen, copiedPartPldLen)
 			}
 			if copiedPartPldLen > parentPldLen {
 				respBuf.Free()
-				return false, 0, 0, 0, fmt.Errorf("parent payload overflow: full %d bytes, copied %d", parentPldLen, copiedPartPldLen)
+				return false, 0, fmt.Errorf("parent payload overflow: full %d bytes, copied %d", parentPldLen, copiedPartPldLen)
 			}
 
 			if err = x.responseStream.SendMsg(respBuf); err != nil {
-				return false, 0, 0, 0, fmt.Errorf("%w: %w", getsvc.ErrResponseStreamFailure, err)
+				return false, 0, fmt.Errorf("%w: %w", getsvc.ErrResponseStreamFailure, err)
 			}
 		case protoobject.FieldGetResponseBodySplitInfo:
 			err := handleSplitInfo(fld, true)
 			respBuf.Free()
-			return false, 0, 0, 0, err
+			return false, 0, err
 		}
 	}
 
-	return copiedHdr, parentPldLen, partPldLen, copiedPartPldLen, nil
+	return copiedHdr, copiedPartPldLen, nil
 }
 
 func (x *getECTransport) copyRemotePartRangeWithRequest(ctx context.Context, conn *grpc.ClientConn, request *[]byte, ln uint64, controlCh <-chan bool) (uint64, error) {
