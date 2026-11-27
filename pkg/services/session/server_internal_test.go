@@ -35,6 +35,8 @@ type fixedEpoch uint64
 func (e fixedEpoch) CurrentEpoch() uint64 { return uint64(e) }
 
 func TestCreateExpiration(t *testing.T) {
+	const chainMagicNumber = 9876
+
 	signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	now := time.Unix(1_700_000_000, 0)
@@ -53,7 +55,7 @@ func TestCreateExpiration(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := new(recordingKeyStorage)
-			srv := New(signer, store, fixedTime{now}, fixedEpoch(tc.current))
+			srv := New(signer, store, chainMagicNumber, fixedTime{now}, fixedEpoch(tc.current))
 			req := &protosession.CreateRequest{
 				Body: &protosession.CreateRequest_Body{
 					OwnerId:    user.NewFromECDSAPublicKey(signer.PublicKey).ProtoMessage(),
@@ -65,7 +67,7 @@ func TestCreateExpiration(t *testing.T) {
 				},
 			}
 			var err error
-			req.VerifyHeader, err = neofscrypto.SignRequestWithBuffer(neofsecdsa.Signer(*signer), req, nil)
+			req.VerifyHeader, err = neofscrypto.SignRequest(neofsecdsa.Signer(*signer), req, chainMagicNumber, protosession.SessionService_Create_FullMethodName, nil)
 			require.NoError(t, err)
 
 			resp, err := srv.Create(t.Context(), req)

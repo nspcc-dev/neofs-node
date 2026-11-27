@@ -973,7 +973,7 @@ func (s *Server) makeGetECPartRequest(needSign bool, remoteServerAPIVersion vers
 		return protoobject.WriteGetRequestBody(buf, cnr, parent, false, rngOff, rngLen, payloadOnly, nil, nil, ecPartIDLen, writeECPartIDFn)
 	}
 
-	return s.makeLocalRequest(sigCount, remoteServerAPIVersion, bodyLen, writeBodyFn, xHdrs, validUntil)
+	return s.makeLocalRequest(protoobject.ObjectService_Get_FullMethodName, sigCount, remoteServerAPIVersion, bodyLen, writeBodyFn, xHdrs, validUntil)
 }
 
 func (x *getECTransport) makeGetECPartRangeRequest(needSign bool, remoteServerAPIVersion version.Version, validUntil uint64, partInfo iec.PartInfo, off, ln uint64) (*[]byte, error) {

@@ -481,6 +481,7 @@ func (x *putStream) close() (*protoobject.PutResponse, error) {
 func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 	ctx := gStream.Context()
 	t := time.Now()
+	magicNumber := s.fsChain.ChainMagicNumber()
 	stream, err := s.handlers.Put(ctx)
 
 	defer func() { s.pushOpExecResult(stat.MethodObjectPut, err, t) }()
@@ -522,7 +523,12 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 			return err
 		}
 
-		if err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.fsChain); err != nil {
+		if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+			err = icrypto.VerifyRequestSignature(ctx, req, magicNumber, protoobject.ObjectService_Put_FullMethodName, s.fsChain)
+		} else {
+			err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.fsChain)
+		}
+		if err != nil {
 			err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
 			return err
 		}
@@ -668,7 +674,12 @@ func (s *Server) Delete(ctx context.Context, req *protoobject.DeleteRequest) (*p
 		return s.makeStatusDeleteResponse(err, req), nil
 	}
 
-	if err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.fsChain); err != nil {
+	if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+		err = icrypto.VerifyRequestSignature(ctx, req, s.fsChain.ChainMagicNumber(), protoobject.ObjectService_Delete_FullMethodName, s.fsChain)
+	} else {
+		err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.fsChain)
+	}
+	if err != nil {
 		return s.makeStatusDeleteResponse(err, req), nil
 	}
 
@@ -771,7 +782,12 @@ func (s *Server) HeadBuffered(ctx context.Context, req *protoobject.HeadRequest)
 		return s.makeStatusHeadResponse(req, err)
 	}
 
-	if err := icrypto.VerifyRequestSignaturesN3(ctx, req, s.fsChain); err != nil {
+	if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+		err = icrypto.VerifyRequestSignature(ctx, req, s.fsChain.ChainMagicNumber(), protoobject.ObjectService_Head_FullMethodName, s.fsChain)
+	} else {
+		err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.fsChain)
+	}
+	if err != nil {
 		return s.makeStatusHeadResponse(req, err)
 	}
 
@@ -825,11 +841,11 @@ func (s *Server) HeadBuffered(ctx context.Context, req *protoobject.HeadRequest)
 		return s.makeStatusHeadResponse(req, err)
 	}
 
-	var remoteReqBufs [4]*[]byte // index corresponds to signature count
+	var remoteReqBufs [4]reqAndVersion // index corresponds to signature count
 	defer func() {
 		for i := range remoteReqBufs {
-			if remoteReqBufs[i] != nil {
-				defaultGRPCBufferPool.Put(remoteReqBufs[i])
+			if remoteReqBufs[i].req != nil {
+				defaultGRPCBufferPool.Put(remoteReqBufs[i].req)
 			}
 		}
 	}()
@@ -843,19 +859,24 @@ func (s *Server) HeadBuffered(ctx context.Context, req *protoobject.HeadRequest)
 			sigCount = calculateSignatureCountForAPIVersion(apiVersion)
 		}
 
-		if remoteReqBufs[sigCount] == nil {
+		if reqBuf := remoteReqBufs[sigCount]; reqBuf.req == nil || reqBuf.v.Compare(apiVersion) != 0 {
+			if reqBuf.req != nil {
+				defaultGRPCBufferPool.Put(reqBuf.req)
+			}
+
 			var err error
-			remoteReqBufs[sigCount], err = s.makeLocalRequestFromBody(sigCount, apiVersion, validUntilTime(ctx, apiVersion), body)
+			remoteReqBufs[sigCount].req, err = s.makeLocalRequestFromBody(protoobject.ObjectService_Head_FullMethodName, sigCount, apiVersion, validUntilTime(ctx, apiVersion), body)
 			if err != nil {
 				return nil, iprotobuf.BuffersSlice{}, fmt.Errorf("make request (signature count = %d): %w", sigCount, err)
 			}
+			remoteReqBufs[sigCount].v = apiVersion
 		}
 
 		var respBuf mem.BufferSlice
 		var hdr iprotobuf.BuffersSlice
 		return respBuf, hdr, c.ForAnyGRPCConn(ctx, func(ctx context.Context, conn *grpc.ClientConn) error {
 			var err error
-			respBuf, hdr, err = getHeaderFromRemoteNode(ctx, conn, mem.SliceBuffer(*remoteReqBufs[sigCount]), objID)
+			respBuf, hdr, err = getHeaderFromRemoteNode(ctx, conn, mem.SliceBuffer(*remoteReqBufs[sigCount].req), objID)
 			if err != nil {
 				s.log.Debug("failed to get object header from remote node", zap.Error(err))
 			}
@@ -949,6 +970,11 @@ func (s *Server) HeadBuffered(ctx context.Context, req *protoobject.HeadRequest)
 	respMemBuf.SetBounds(bodyf.From, bodyf.To+metaHdrLen)
 	respMemBuf.Ref()
 	return respMemBuf
+}
+
+type reqAndVersion struct {
+	req *[]byte
+	v   version.Version
 }
 
 type headResponse struct {
@@ -1114,7 +1140,12 @@ func (s *Server) Get(req *protoobject.GetRequest, gStream protoobject.ObjectServ
 		return s.sendStatusGetResponse(req, gStream, err)
 	}
 
-	if err = icrypto.VerifyRequestSignaturesWithContext(ctx, req); err != nil {
+	if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+		err = icrypto.VerifyRequestSignature(ctx, req, s.fsChain.ChainMagicNumber(), protoobject.ObjectService_Get_FullMethodName, nil)
+	} else {
+		err = icrypto.VerifyRequestSignaturesWithContext(ctx, req)
+	}
+	if err != nil {
 		return s.sendStatusGetResponse(req, gStream, err)
 	}
 
@@ -1212,7 +1243,7 @@ func (s *Server) Get(req *protoobject.GetRequest, gStream protoobject.ObjectServ
 			}
 
 			var err error
-			remoteReqBufs[sigCount], err = s.makeLocalRequestFromBody(sigCount, apiVersion, validUntilTime(ctx, apiVersion), body)
+			remoteReqBufs[sigCount], err = s.makeLocalRequestFromBody(protoobject.ObjectService_Get_FullMethodName, sigCount, apiVersion, validUntilTime(ctx, apiVersion), body)
 			if err != nil {
 				return fmt.Errorf("make request (signature count = %d): %w", sigCount, err)
 			}
@@ -2000,7 +2031,12 @@ func (s *Server) SearchV2Buffered(ctx context.Context, req *protoobject.SearchV2
 		return s.signSearchResponse(nil, err, req)
 	}
 
-	if err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.fsChain); err != nil {
+	if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+		err = icrypto.VerifyRequestSignature(ctx, req, s.fsChain.ChainMagicNumber(), protoobject.ObjectService_SearchV2_FullMethodName, s.fsChain)
+	} else {
+		err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.fsChain)
+	}
+	if err != nil {
 		return s.signSearchResponse(nil, err, req)
 	}
 
@@ -2246,7 +2282,7 @@ func (s *Server) ProcessSearch(ctx context.Context, req *protoobject.SearchV2Req
 				}
 				// 1 signature
 				onceResign.Do(func() {
-					signingErr = s.writeRequestSignatures(reqBuf, bodyWithMetaLen, bodySlice, metaHdrSlice, localVersion)
+					signingErr = s.writeRequestSignatures(protoobject.ObjectService_SearchV2_FullMethodName, reqBuf, bodyWithMetaLen, bodySlice, metaHdrSlice, localVersion)
 				})
 				if signingErr != nil {
 					return nil, fmt.Errorf("sign request: %w", signingErr)
@@ -2266,7 +2302,7 @@ func (s *Server) ProcessSearch(ctx context.Context, req *protoobject.SearchV2Req
 			off := copy(buf, reqBuf[:bodyFldLen])
 			writeLocalSearchRequestMetaHeader(buf[off:], ver, valitUntil)
 
-			err = s.writeRequestSignatures(buf, bodyWithMetaLen, bodySlice, buf[bodyWithMetaLen-metaHdrLen:bodyWithMetaLen], ver)
+			err = s.writeRequestSignatures(protoobject.ObjectService_SearchV2_FullMethodName, buf, bodyWithMetaLen, bodySlice, buf[bodyWithMetaLen-metaHdrLen:bodyWithMetaLen], ver)
 			if err != nil {
 				return nil, err
 			}

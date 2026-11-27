@@ -2,6 +2,7 @@ package object
 
 import (
 	"crypto/ecdsa"
+	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	neofsecdsa "github.com/nspcc-dev/neofs-sdk-go/crypto/ecdsa"
 	protoencoding "github.com/nspcc-dev/neofs-sdk-go/proto/encoding"
 	iprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
+	protorefs "github.com/nspcc-dev/neofs-sdk-go/proto/refs"
 	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
 	"github.com/nspcc-dev/neofs-sdk-go/version"
 	"google.golang.org/grpc/mem"
@@ -225,10 +227,36 @@ func chooseAPIVersionForNewRequest(remote version.Version) version.Version {
 	return remote
 }
 
-func (s *Server) writeRequestSignatures(reqBuf []byte, bodyWithMetaLen int, body []byte, metaHdr []byte, apiVersion version.Version) error {
+func (s *Server) writeRequestSignatures(method string, reqBuf []byte, bodyWithMetaLen int, body []byte, metaHdr []byte, apiVersion version.Version) error {
 	verCmp := apiVersion.Compare(version.New(2, 25))
 	if verCmp > 0 {
-		reqSig, err := signECDSAWithSHA512(s.signer, reqBuf[:bodyWithMetaLen])
+		var (
+			reqSig []byte
+			err    error
+		)
+		if apiVersion.Compare(version.New(2, 29)) >= 0 {
+			reqSum := sha256.Sum256(reqBuf[:bodyWithMetaLen])
+
+			var signedDataProto protorefs.RequestSignData
+			signedDataProto.MagicNumber = s.fsChain.ChainMagicNumber()
+			signedDataProto.Method = method
+			signedDataProto.RequestHash = reqSum[:]
+
+			var (
+				// reuse request buffer for signing if possible
+				signedData  = reqBuf[bodyWithMetaLen:]
+				signDataLen = signedDataProto.MarshaledSize()
+			)
+			if len(signedData) < signDataLen {
+				signedData = make([]byte, signDataLen)
+			}
+			signedData = signedData[:signDataLen]
+			signedDataProto.MarshalStable(signedData)
+
+			reqSig, err = signECDSAWithSHA512(s.signer, signedData)
+		} else {
+			reqSig, err = signECDSAWithSHA512(s.signer, reqBuf[:bodyWithMetaLen])
+		}
 		if err != nil {
 			return fmt.Errorf("sign request body + meta header: %w", err)
 		}
@@ -276,13 +304,13 @@ func encodeRequestProtobuf(body protoencoding.Message, metaHdr protoencoding.Mes
 	return bufItem
 }
 
-func (s *Server) makeLocalRequestFromBody(sigCount int, remoteServerAPIVersion version.Version, validUntil uint64, body protoencoding.Message) (*[]byte, error) {
+func (s *Server) makeLocalRequestFromBody(method string, sigCount int, remoteServerAPIVersion version.Version, validUntil uint64, body protoencoding.Message) (*[]byte, error) {
 	bodyLen := body.MarshaledSize()
 	writeBodyFn := protoencoding.WriteStablyMarshalledMessageFunc(body)
-	return s.makeLocalRequest(sigCount, remoteServerAPIVersion, bodyLen, writeBodyFn, nil, validUntil)
+	return s.makeLocalRequest(method, sigCount, remoteServerAPIVersion, bodyLen, writeBodyFn, nil, validUntil)
 }
 
-func (s *Server) makeLocalRequest(sigCount int, remoteServerAPIVersion version.Version, bodyLen int, writeBodyFn protoencoding.WriteMessageFunc, xHeaders []string, validUntil uint64) (*[]byte, error) {
+func (s *Server) makeLocalRequest(method string, sigCount int, remoteServerAPIVersion version.Version, bodyLen int, writeBodyFn protoencoding.WriteMessageFunc, xHeaders []string, validUntil uint64) (*[]byte, error) {
 	metaHdrLen := calculateRequestMetaHeaderLen(remoteServerAPIVersion, 1, xHeaders, validUntil)
 
 	reqLen := protoencoding.CalculateRequestBodyWithMetaHeaderLength(bodyLen, metaHdrLen)
@@ -306,7 +334,7 @@ func (s *Server) makeLocalRequest(sigCount int, remoteServerAPIVersion version.V
 	}
 
 	// verification header
-	err := s.writeRequestSignatures(buf, off, bodySlice, buf[off-metaHdrLen:off], remoteServerAPIVersion)
+	err := s.writeRequestSignatures(method, buf, off, bodySlice, buf[off-metaHdrLen:off], remoteServerAPIVersion)
 	if err != nil {
 		defaultGRPCBufferPool.Put(bufItem)
 		return nil, err
