@@ -35,6 +35,7 @@ Changelog for NeoFS Node
 - V2-split PUT bypassed parent-attribute eACL rules when the parent header could not be resolved (#4374)
 - Session `Create` accepted expiration epochs in the past or arbitrarily far in the future (#4380)
 - SN could panic when closing an uninitialized PUT stream (#4385)
+- Ranged GET of an EC object failed when its first data part was unavailable (#4382)
 
 ### Changed
 - Reduced allocations in eACL header lookups and eliminated redundant protobuf encoding and decoding in GET eACL rechecks (#4341)
