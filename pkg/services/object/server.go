@@ -1720,6 +1720,9 @@ func newWrongReplicatedObjectPayloadLengthStatus() *protostatus.Status {
 }
 
 func newStoreLocalObjectFailureStatus(cause error) *protostatus.Status {
+	if errors.Is(cause, apistatus.Error) {
+		return apistatus.FromError(cause)
+	}
 	return newInternalServerErrorStatus(fmt.Sprintf("failed to store object locally: %v", cause))
 }
 
@@ -1985,9 +1988,6 @@ func (s *Server) replicate(ctx context.Context, objMsg *protoobject.Object, sig 
 	} else {
 		err = s.storage.StoreObjectLocally(ctx, *obj)
 		if err != nil {
-			if errors.Is(err, apistatus.ErrBusy) {
-				return nil, apistatus.FromError(err), nil
-			}
 			return nil, newStoreLocalObjectFailureStatus(err), nil
 		}
 	}

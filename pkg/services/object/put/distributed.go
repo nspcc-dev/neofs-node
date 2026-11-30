@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/nspcc-dev/neo-go/pkg/core/transaction"
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
@@ -29,6 +28,7 @@ import (
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
+	protostatus "github.com/nspcc-dev/neofs-sdk-go/proto/status"
 	"go.uber.org/zap"
 )
 
@@ -148,7 +148,7 @@ type nodeDesc struct {
 
 // errIncompletePut is returned if processing on a container fails.
 type errIncompletePut struct {
-	singleErr error // error from the last responding node
+	singleErr error
 }
 
 func (x errIncompletePut) Error() string {
@@ -160,6 +160,8 @@ func (x errIncompletePut) Error() string {
 
 	return commonMsg
 }
+
+func (x errIncompletePut) Unwrap() error { return x.singleErr }
 
 func newMaxReplicasError(maxReplicas, done uint, lastRule int, lastRuleErr error) error {
 	err := fmt.Errorf("unreachable MaxReplicas: %d of %d replicas placed in total, aborted on rule #%d (%w)",
@@ -543,6 +545,7 @@ func (t *distributedTarget) saveObject(obj object.Object, encObj encodedObject) 
 
 	var repProg *repProgress
 	var l *zap.Logger
+	var anyStored bool
 
 	for i := range ruleNum {
 		ruleIdx := getRuleIdx(i)
@@ -589,11 +592,12 @@ func (t *distributedTarget) saveObject(obj object.Object, encObj encodedObject) 
 		stored, err := t.placementIterator.handleREPRule(l, repProg, ruleIdx, minReps, maxReps, objNodeLists[ruleIdx], func(node nodeDesc) error {
 			return t.sendObject(obj, encObj, node, nil)
 		})
+		anyStored = anyStored || stored > 0
 		if err != nil {
 			if maxReplicas > 0 {
 				return newMaxReplicasError(maxReplicas, maxReplicas-leftReplicas+stored, ruleIdx, err)
 			}
-			return newCompletionError(err, stored > 0)
+			return newCompletionError(err, anyStored)
 		}
 
 		if maxReplicas > 0 {
@@ -864,6 +868,7 @@ type placementIterator struct {
 type nodeResult struct {
 	desc      nodeDesc
 	succeeded bool
+	err       error
 }
 
 type nodeCounters struct {
@@ -876,7 +881,6 @@ type repProgress struct {
 	nodeResults       map[string]nodeResult
 	nodesCounters     []nodeCounters
 	nextNodeGroupKeys []string
-	lastRespErr       atomic.Value
 	wg                sync.WaitGroup
 }
 
@@ -935,12 +939,11 @@ func repToNode(l *zap.Logger, prog *repProgress, pubKeyStr string, listInd int, 
 	if nr.succeeded = err == nil; nr.succeeded {
 		prog.nodesCounters[listInd].stored++
 	}
+	nr.err = err
 	prog.nodeResults[pubKeyStr] = nr
 	prog.nodeResultsMtx.Unlock()
 	if err != nil {
-		prog.lastRespErr.Store(err)
 		svcutil.LogServiceError(l, "PUT", nr.desc.info.NetworkEndpoints(), err)
-		return
 	}
 }
 
@@ -956,13 +959,41 @@ func (x placementIterator) handleREPRule(l *zap.Logger, prog *repProgress, listI
 		}
 
 		listLen := uint(len(nodeList))
-		if listLen-prog.nodesCounters[listInd].processed < minRequired {
-			var err error = errNotEnoughNodes{listIndex: listInd, required: minRequired, left: listLen - prog.nodesCounters[listInd].processed}
-			if e, _ := prog.lastRespErr.Load().(error); e != nil {
-				err = fmt.Errorf("%w (last node error: %w)", err, e)
+		processed := prog.nodesCounters[listInd].processed
+		if listLen-processed < minRequired {
+			var err error = errNotEnoughNodes{listIndex: listInd, required: minRequired, left: listLen - processed}
+			// All writes to nodeResults have finished after wg.Wait.
+			// Among this rule's candidates, prefer service-specific failures.
+			var cause, fallback error
+			for _, node := range nodeList[:processed] {
+				e := prog.nodeResults[string(node.PublicKey())].err
+				if e == nil {
+					continue
+				}
+				if errors.Is(e, apistatus.Error) {
+					code := apistatus.FromError(e).GetCode()
+					// InternalServerError starts the common failure section;
+					// ObjectAccessDenied starts the service-specific sections.
+					if code >= protostatus.ObjectAccessDenied {
+						cause = e
+						break
+					}
+					if code > protostatus.InternalServerError && cause == nil {
+						cause = e
+					}
+				}
+				if fallback == nil {
+					fallback = e
+				}
+			}
+			if cause == nil {
+				cause = fallback
+			}
+			if cause != nil {
+				err = fmt.Errorf("%w (node error: %w)", err, cause)
 			}
 			return prog.nodesCounters[listInd].stored, errIncompletePut{singleErr: err}
-		} else if prog.nodesCounters[listInd].processed >= listLen { // > should never happen
+		} else if processed >= listLen { // > should never happen
 			// The required minimum is reached, and the maximum is unreachable.
 			return prog.nodesCounters[listInd].stored, nil
 		}
@@ -1014,6 +1045,7 @@ func (x placementIterator) iterateNodesForObject(obj oid.ID, replCounts []uint, 
 	var l = x.log.With(zap.Stringer("oid", obj))
 
 	prog := newRepProgress(nodeLists)
+	var anyStored bool
 
 	// TODO: processing node lists in ascending size can potentially reduce failure
 	//  latency and volume of "unfinished" data to be garbage-collected. Also after
@@ -1027,8 +1059,9 @@ func (x placementIterator) iterateNodesForObject(obj oid.ID, replCounts []uint, 
 			maxReps = uint(len(nodeLists[i]))
 		}
 		stored, err := x.handleREPRule(l, prog, i, replCounts[i], maxReps, nodeLists[i], f)
+		anyStored = anyStored || stored > 0
 		if err != nil {
-			return newCompletionError(err, stored > 0)
+			return newCompletionError(err, anyStored)
 		}
 	}
 	return nil

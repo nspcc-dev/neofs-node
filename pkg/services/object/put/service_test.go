@@ -29,6 +29,7 @@ import (
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/common"
 	objutil "github.com/nspcc-dev/neofs-node/pkg/services/object/util"
+	svcutil "github.com/nspcc-dev/neofs-node/pkg/services/util"
 	storage "github.com/nspcc-dev/neofs-node/pkg/util/state/session"
 	"github.com/nspcc-dev/neofs-sdk-go/checksum"
 	"github.com/nspcc-dev/neofs-sdk-go/client"
@@ -1136,6 +1137,38 @@ func testSysObjectSlicing(t *testing.T, cluster *testCluster, cnrNodeNum, outCnr
 			cluster.nodeLocalStorages[i].err = nil
 		}
 	})
+
+	if typ == object.TypeTombstone && isSessionV2 {
+		t.Run("locked target", func(t *testing.T) {
+			pk := cluster.nodeSessions[0].signer.ECDSAPrivateKey.PublicKey
+			require.NoError(t, sessionTokenV2.SetSubjects([]sessionv2.Target{sessionv2.NewTargetUser(user.NewFromECDSAPublicKey(pk))}))
+			require.NoError(t, sessionTokenV2.Sign(owner))
+
+			for i := range cnrNodeNum {
+				cluster.nodeLocalStorages[i].err = apistatus.ErrObjectLocked
+			}
+			// Only remote replicas report the typed cause.
+			cluster.nodeLocalStorages[0].err = errors.New("local storage unavailable")
+			t.Cleanup(func() {
+				for i := range cnrNodeNum {
+					cluster.nodeLocalStorages[i].err = nil
+				}
+				cluster.resetAllStoredObjects()
+			})
+
+			err := putObjectWithSession(cluster.nodeServices[0], srcObj, nil, sessionTokenV2)
+			require.ErrorIs(t, err, apistatus.ErrObjectLocked)
+			require.NotErrorIs(t, err, apistatus.ErrIncomplete)
+			require.EqualValues(t, protostatus.ObjectLocked, svcutil.ToStatus(err).GetCode())
+
+			cluster.nodeLocalStorages[1].err = nil
+			err = putObjectWithSession(cluster.nodeServices[0], srcObj, nil, sessionTokenV2)
+			require.ErrorIs(t, err, apistatus.ErrIncomplete)
+			require.NotErrorIs(t, err, apistatus.ErrObjectLocked)
+			require.EqualValues(t, protostatus.IncompleteSuccess, svcutil.ToStatus(err).GetCode())
+			require.Len(t, cluster.nodeLocalStorages[1].objs, 1)
+		})
+	}
 }
 
 func newTestClusterForRepPolicy(t *testing.T, repNodes, cnrReserveNodes, outCnrNodes uint) *testCluster {
@@ -1422,6 +1455,9 @@ func (x testObjectServiceServer) Replicate(ctx context.Context, req *protoobject
 	}
 
 	if err := x.svc.ValidateAndStoreObjectLocally(ctx, obj); err != nil {
+		if errors.Is(err, apistatus.Error) {
+			return &protoobject.ReplicateResponse{Status: apistatus.FromError(err)}, nil
+		}
 		return &protoobject.ReplicateResponse{
 			Status: &protostatus.Status{Code: protostatus.InternalServerError, Message: fmt.Sprintf("validate and store object locally: %v", err)},
 		}, nil
