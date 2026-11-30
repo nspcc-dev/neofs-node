@@ -35,22 +35,24 @@ const maxSessionLifetime = 720
 
 type server struct {
 	protosession.UnimplementedSessionServiceServer
-	signer    *ecdsa.PrivateKey
-	keys      KeyStorage
-	chainTime timecore.Provider
-	net       netmapcore.State
+	signer      *ecdsa.PrivateKey
+	keys        KeyStorage
+	chainTime   timecore.Provider
+	net         netmapcore.State
+	magicNumber uint64
 }
 
 // New provides protosession.SessionServiceServer based on specified [KeyStorage].
 //
 // All response messages are signed using specified signer and have current
 // epoch in the meta header.
-func New(s *ecdsa.PrivateKey, ks KeyStorage, chainTime timecore.Provider, net netmapcore.State) protosession.SessionServiceServer {
+func New(s *ecdsa.PrivateKey, ks KeyStorage, magicNumber uint64, chainTime timecore.Provider, net netmapcore.State) protosession.SessionServiceServer {
 	return &server{
-		signer:    s,
-		keys:      ks,
-		chainTime: chainTime,
-		net:       net,
+		signer:      s,
+		keys:        ks,
+		chainTime:   chainTime,
+		net:         net,
+		magicNumber: magicNumber,
 	}
 }
 
@@ -76,7 +78,7 @@ func (s *server) makeFailedCreateResponse(err error, req *protosession.CreateReq
 
 // Create generates new private session key and saves it in the underlying
 // [KeyStorage].
-func (s *server) Create(_ context.Context, req *protosession.CreateRequest) (*protosession.CreateResponse, error) {
+func (s *server) Create(ctx context.Context, req *protosession.CreateRequest) (*protosession.CreateResponse, error) {
 	if err := util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
 		return s.makeFailedCreateResponse(err, req)
 	}
@@ -84,7 +86,13 @@ func (s *server) Create(_ context.Context, req *protosession.CreateRequest) (*pr
 		return s.makeFailedCreateResponse(err, req)
 	}
 
-	if err := icrypto.VerifyRequestSignatures(req); err != nil {
+	var err error
+	if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+		err = icrypto.VerifyRequestSignature(ctx, req, s.magicNumber, protosession.SessionService_Create_FullMethodName, nil)
+	} else {
+		err = icrypto.VerifyRequestSignatures(req)
+	}
+	if err != nil {
 		return s.makeFailedCreateResponse(err, req)
 	}
 

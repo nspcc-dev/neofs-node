@@ -792,6 +792,10 @@ func New(ctx context.Context, log *zap.Logger, cfg *config.Config, errChan chan<
 		return nil, err
 	}
 
+	magicNumber, err := server.fsChainClient.MagicNumber()
+	if err != nil {
+		return nil, fmt.Errorf("get FS chain magic number: %w", err)
+	}
 	// container processor
 	containerProcessor, err := container.New(&container.Params{
 		Log:             log,
@@ -803,6 +807,7 @@ func New(ctx context.Context, log *zap.Logger, cfg *config.Config, errChan chan<
 		MetaEnabled:     cfg.Experimental.ChainMetaData.Enabled,
 		AllowEC:         cfg.Experimental.AllowEC,
 		ChainTime:       &server.chainTime,
+		MagicNumber:     new(uint64(magicNumber)),
 	})
 	if err != nil {
 		return nil, err
