@@ -94,9 +94,9 @@ func (s *Server) forwardSearchRequest(ctx context.Context, req *protoobject.Sear
 }
 
 func writeLocalSearchRequestMetaHeader(buf []byte, apiVersion version.Version, validUntil uint64) {
-	writeRequestMetaHeaderToRequest(buf, apiVersion, 1, nil, validUntil)
+	writeRequestMetaHeaderToRequest(buf, apiVersion, 1, validUntil)
 }
 
 func calculateLocalSearchRequestMetaHeaderLength(ver version.Version, validUntil uint64) int {
-	return calculateRequestMetaHeaderLen(ver, 1, nil, validUntil)
+	return calculateRequestMetaHeaderLen(ver, 1, validUntil)
 }

@@ -10,7 +10,6 @@ import (
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
-	protoencoding "github.com/nspcc-dev/neofs-sdk-go/proto/encoding"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
 	iprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
 	"github.com/nspcc-dev/neofs-sdk-go/proto/protobuf/protoscan"
@@ -138,23 +137,12 @@ func newBadRequestError(cause string) apistatus.BadRequest {
 	return err
 }
 
-func calculateRequestMetaHeaderLen(apiVersion version.Version, ttl uint32, xHdrs []string, validUntil uint64) int {
-	xHdrLenFn := newXHeadersLengthFunc(xHdrs)
-	return protosession.CalculateRequestMetaHeaderLength(apiVersion.Major(), apiVersion.Minor(), ttl, len(xHdrs)/2, xHdrLenFn, 0, 0, 0, 0, validUntil)
+func calculateRequestMetaHeaderLen(apiVersion version.Version, ttl uint32, validUntil uint64) int {
+	return protosession.CalculateRequestMetaHeaderLength(apiVersion.Major(), apiVersion.Minor(), ttl, 0, nil, 0, 0, 0, 0, validUntil)
 }
 
-func writeRequestMetaHeaderToRequest(buf []byte, apiVersion version.Version, ttl uint32, xHdrs []string, validUntil uint64) int {
-	xHdrLenFn := newXHeadersLengthFunc(xHdrs)
-	writeXHdrFn := func(buf []byte, i int) int {
-		return protosession.WriteXHeader(buf, xHdrs[2*i], xHdrs[2*i+1])
-	}
-	return protosession.WriteRequestMetaHeaderToRequest(buf, apiVersion.Major(), apiVersion.Minor(), ttl, len(xHdrs)/2, xHdrLenFn, writeXHdrFn, 0, nil, 0, nil, 0, 0, nil, validUntil)
-}
-
-func newXHeadersLengthFunc(xHdrs []string) protoencoding.RepeatedMessageLenFunc {
-	return func(i int) int {
-		return protosession.CalculateXHeaderLength(xHdrs[2*i], xHdrs[2*i+1])
-	}
+func writeRequestMetaHeaderToRequest(buf []byte, apiVersion version.Version, ttl uint32, validUntil uint64) int {
+	return protosession.WriteRequestMetaHeaderToRequest(buf, apiVersion.Major(), apiVersion.Minor(), ttl, 0, nil, nil, 0, nil, 0, nil, 0, 0, nil, validUntil)
 }
 
 func validUntilTime(ctx context.Context, v version.Version) uint64 {
