@@ -290,7 +290,7 @@ func (s *Server) sendPutResponse(stream protoobject.ObjectService_PutServer, res
 		resp = new(protoobject.PutResponse)
 	}
 	if err != nil {
-		resp.MetaHeader = s.makeResponseMetaHeader(util.ToStatus(err), req.MetaHeader)
+		resp.MetaHeader = s.makeResponseMetaHeader(util.ToStatus(err), req.GetMetaHeader())
 	}
 
 	return stream.SendAndClose(resp)

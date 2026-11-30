@@ -2,6 +2,7 @@ package object
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 
@@ -12,11 +13,53 @@ import (
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
 	iprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
 	"github.com/nspcc-dev/neofs-sdk-go/proto/refs"
+	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
+	protostatus "github.com/nspcc-dev/neofs-sdk-go/proto/status"
+	"github.com/nspcc-dev/neofs-sdk-go/version"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 )
+
+type putResponseStream struct {
+	protoobject.ObjectService_PutServer
+	responses []*protoobject.PutResponse
+}
+
+func (s *putResponseStream) SendAndClose(resp *protoobject.PutResponse) error {
+	s.responses = append(s.responses, resp)
+	return nil
+}
+
+func TestSendPutResponse(t *testing.T) {
+	serverVersion := version.Current().ProtoMessage()
+	closeErr := errors.New("stream not initialized")
+	for _, tc := range []struct {
+		name        string
+		req         *protoobject.PutRequest
+		wantVersion *refs.Version
+	}{
+		{name: "missing request", wantVersion: serverVersion},
+		{name: "missing request metadata", req: new(protoobject.PutRequest), wantVersion: serverVersion},
+		{name: "current request version", req: &protoobject.PutRequest{
+			MetaHeader: &protosession.RequestMetaHeader{Version: serverVersion},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var s Server
+			var stream putResponseStream
+			require.NoError(t, s.sendPutResponse(&stream, nil, closeErr, tc.req))
+			require.Len(t, stream.responses, 1)
+			resp := stream.responses[0]
+			require.Nil(t, resp.GetBody())
+			meta := resp.GetMetaHeader()
+			require.Equal(t, tc.wantVersion, meta.GetVersion())
+			require.EqualValues(t, protostatus.InternalServerError, meta.GetStatus().GetCode())
+			require.Equal(t, closeErr.Error(), meta.GetStatus().GetMessage())
+		})
+	}
+}
 
 func TestIterateSearchableContainerNodes(t *testing.T) {
 	for _, tc := range []struct {
