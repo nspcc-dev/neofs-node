@@ -444,6 +444,7 @@ func (exec *execCtx) headChild(id oid.ID) (*object.Object, bool) {
 	}
 
 	w := NewSimpleObjectWriter()
+	w.payloadLimit = 0 // It's a HEAD, we don't care about payload.
 	prm.SetHeaderWriter(w)
 
 	err := exec.svc.Head(exec.context(), prm)

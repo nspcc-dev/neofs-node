@@ -38,6 +38,7 @@ Changelog for NeoFS Node
 - Session `Create` accepted expiration epochs in the past or arbitrarily far in the future (#4380)
 - SN could panic when closing an uninitialized PUT stream (#4385)
 - Ranged GET of an EC object failed when its first data part was unavailable (#4382)
+- Excessive allocations in split object assembly path (#4391)
 
 ### Changed
 - Reduced allocations in eACL header lookups and eliminated redundant protobuf encoding and decoding in GET eACL rechecks (#4341)
