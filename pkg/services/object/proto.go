@@ -307,11 +307,11 @@ func encodeRequestProtobuf(body protoencoding.Message, metaHdr protoencoding.Mes
 func (s *Server) makeLocalRequestFromBody(method string, sigCount int, remoteServerAPIVersion version.Version, validUntil uint64, body protoencoding.Message) (*[]byte, error) {
 	bodyLen := body.MarshaledSize()
 	writeBodyFn := protoencoding.WriteStablyMarshalledMessageFunc(body)
-	return s.makeLocalRequest(method, sigCount, remoteServerAPIVersion, bodyLen, writeBodyFn, nil, validUntil)
+	return s.makeLocalRequest(method, sigCount, remoteServerAPIVersion, bodyLen, writeBodyFn, validUntil)
 }
 
-func (s *Server) makeLocalRequest(method string, sigCount int, remoteServerAPIVersion version.Version, bodyLen int, writeBodyFn protoencoding.WriteMessageFunc, xHeaders []string, validUntil uint64) (*[]byte, error) {
-	metaHdrLen := calculateRequestMetaHeaderLen(remoteServerAPIVersion, 1, xHeaders, validUntil)
+func (s *Server) makeLocalRequest(method string, sigCount int, remoteServerAPIVersion version.Version, bodyLen int, writeBodyFn protoencoding.WriteMessageFunc, validUntil uint64) (*[]byte, error) {
+	metaHdrLen := calculateRequestMetaHeaderLen(remoteServerAPIVersion, 1, validUntil)
 
 	reqLen := protoencoding.CalculateRequestBodyWithMetaHeaderLength(bodyLen, metaHdrLen)
 	if sigCount > 0 {
@@ -327,7 +327,7 @@ func (s *Server) makeLocalRequest(method string, sigCount int, remoteServerAPIVe
 	bodySlice := buf[off-bodyLen : off]
 
 	// meta header
-	off += writeRequestMetaHeaderToRequest(buf[off:], remoteServerAPIVersion, 1, xHeaders, validUntil)
+	off += writeRequestMetaHeaderToRequest(buf[off:], remoteServerAPIVersion, 1, validUntil)
 
 	if sigCount == 0 {
 		return bufItem, nil

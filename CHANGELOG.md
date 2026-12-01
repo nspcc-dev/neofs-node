@@ -47,6 +47,7 @@ Changelog for NeoFS Node
 
 ### Removed
 - CLI `--xhdr` (`-x`) flag (#4386)
+- SN support for X-headers in EC requests (#4386)
 
 ### Updated
 - `github.com/nspcc-dev/neofs-sdk-go` module to `v1.0.0-rc.24.0.20261201065354-f53dc49baf3e` (#4267, #4302, #4341, #4367, #4378)

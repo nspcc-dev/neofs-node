@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"strconv"
 	"sync"
 
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
@@ -940,26 +939,16 @@ func (x *getECTransport) CopyRemoteECPartRange(ctx context.Context, conn clientc
 func (s *Server) makeGetECPartRequest(needSign bool, remoteServerAPIVersion version.Version, cnr cid.ID, parent oid.ID, partInfo iec.PartInfo, rngOff, rngLen uint64, payloadOnly bool, validUntil uint64) (*[]byte, error) {
 	remoteServerAPIVersion = chooseAPIVersionForNewRequest(remoteServerAPIVersion)
 
-	var ecPartIDLen int
-	var writeECPartIDFn func([]byte) int
-	var xHdrs []string
-	if remoteServerAPIVersion.Compare(version.New(2, 28)) >= 0 {
-		if partInfo.RuleIndex > math.MaxUint32 {
-			return nil, fmt.Errorf("rule index overflows uint32: %d", partInfo.RuleIndex)
-		}
-		if partInfo.Index > math.MaxUint32 {
-			return nil, fmt.Errorf("part index overflows uint32: %d", partInfo.Index)
-		}
-		partIdx := new(uint32(partInfo.Index))
-		ecPartIDLen = protoobject.CalculateECPartIDLength(uint32(partInfo.RuleIndex), partIdx)
-		writeECPartIDFn = func(buf []byte) int {
-			return protoobject.WriteECPartID(buf, uint32(partInfo.RuleIndex), partIdx)
-		}
-	} else {
-		xHdrs = []string{
-			object.AttributeECRuleIndex, strconv.Itoa(partInfo.RuleIndex),
-			object.AttributeECPartIndex, strconv.Itoa(partInfo.Index),
-		}
+	if partInfo.RuleIndex > math.MaxUint32 {
+		return nil, fmt.Errorf("rule index overflows uint32: %d", partInfo.RuleIndex)
+	}
+	if partInfo.Index > math.MaxUint32 {
+		return nil, fmt.Errorf("part index overflows uint32: %d", partInfo.Index)
+	}
+	partIdx := new(uint32(partInfo.Index))
+	ecPartIDLen := protoobject.CalculateECPartIDLength(uint32(partInfo.RuleIndex), partIdx)
+	writeECPartIDFn := func(buf []byte) int {
+		return protoobject.WriteECPartID(buf, uint32(partInfo.RuleIndex), partIdx)
 	}
 
 	bodyLen := protoobject.CalculateGetRequestBodyLength(false, rngOff, rngLen, payloadOnly, nil, nil, ecPartIDLen)
@@ -973,7 +962,7 @@ func (s *Server) makeGetECPartRequest(needSign bool, remoteServerAPIVersion vers
 		return protoobject.WriteGetRequestBody(buf, cnr, parent, false, rngOff, rngLen, payloadOnly, nil, nil, ecPartIDLen, writeECPartIDFn)
 	}
 
-	return s.makeLocalRequest(protoobject.ObjectService_Get_FullMethodName, sigCount, remoteServerAPIVersion, bodyLen, writeBodyFn, xHdrs, validUntil)
+	return s.makeLocalRequest(protoobject.ObjectService_Get_FullMethodName, sigCount, remoteServerAPIVersion, bodyLen, writeBodyFn, validUntil)
 }
 
 func (x *getECTransport) makeGetECPartRangeRequest(needSign bool, remoteServerAPIVersion version.Version, validUntil uint64, partInfo iec.PartInfo, off, ln uint64) (*[]byte, error) {

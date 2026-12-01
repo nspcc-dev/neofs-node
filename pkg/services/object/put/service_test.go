@@ -180,7 +180,7 @@ func TestPayments(t *testing.T) {
 		sessionToken.SetAuthKey(cluster.nodeSessions[0].signer.Public())
 		require.NoError(t, sessionToken.Sign(owner))
 
-		commonPrm := objutil.CommonPrmFromRequest(2, nil, common.RequestTokens{
+		commonPrm := objutil.CommonPrmFromRequest(2, common.RequestTokens{
 			SessionV1: &sessionToken,
 		})
 
@@ -208,7 +208,7 @@ func TestPayments(t *testing.T) {
 
 		sessionTokenV2 := newSessionTokenV2(t, cID, owner, cluster.nodeSessions, []sessionv2.Verb{sessionv2.VerbObjectPut})
 
-		commonPrm := objutil.CommonPrmFromRequest(2, nil, common.RequestTokens{
+		commonPrm := objutil.CommonPrmFromRequest(2, common.RequestTokens{
 			Session: sessionTokenV2,
 		})
 
@@ -268,13 +268,13 @@ func TestQuotas(t *testing.T) {
 	sessionToken.SetAuthKey(cluster.nodeSessions[0].signer.Public())
 	require.NoError(t, sessionToken.Sign(owner))
 
-	commonPrm := objutil.CommonPrmFromRequest(2, nil, common.RequestTokens{
+	commonPrm := objutil.CommonPrmFromRequest(2, common.RequestTokens{
 		SessionV1: &sessionToken,
 	})
 
 	sessionTokenV2 := newSessionTokenV2(t, cID, owner, cluster.nodeSessions, []sessionv2.Verb{sessionv2.VerbObjectPut})
 
-	commonPrmV2 := objutil.CommonPrmFromRequest(2, nil, common.RequestTokens{
+	commonPrmV2 := objutil.CommonPrmFromRequest(2, common.RequestTokens{
 		Session: sessionTokenV2,
 	})
 
@@ -1543,7 +1543,7 @@ func (m *serviceClient) ObjectPutInit(ctx context.Context, hdr object.Object, _ 
 	}
 
 	// TODO: following is needed because struct parameters privatize some data. Refactor to avoid this.
-	commonPrm := objutil.CommonPrmFromRequest(1, nil, common.RequestTokens{})
+	commonPrm := objutil.CommonPrmFromRequest(1, common.RequestTokens{})
 
 	var ip PutInitPrm
 	ip.WithObject(hdr.CutPayload())
@@ -1800,7 +1800,7 @@ func putObjectWithSessionTTL(c *serviceClient, obj object.Object, st *session.Ob
 		return fmt.Errorf("init stream: %w", err)
 	}
 
-	commonPrm := objutil.CommonPrmFromRequest(ttl, nil, common.RequestTokens{
+	commonPrm := objutil.CommonPrmFromRequest(ttl, common.RequestTokens{
 		Session:   st2,
 		SessionV1: st,
 	})

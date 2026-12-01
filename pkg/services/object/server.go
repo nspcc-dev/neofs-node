@@ -376,7 +376,7 @@ func (x *putStream) forwardInitRequest(req *protoobject.PutRequest, initPart *pr
 	}
 
 	var p putsvc.PutInitPrm
-	p.WithCommonPrm(objutil.CommonPrmFromRequest(reqMD.ttl, reqMD.xHeaders, reqMD.tokens))
+	p.WithCommonPrm(objutil.CommonPrmFromRequest(reqMD.ttl, reqMD.tokens))
 	p.WithObject(obj)
 	p.WithRelay(x.sendToRemoteNode)
 	if err = x.base.Init(&p); err != nil {
@@ -726,7 +726,7 @@ func (s *Server) Delete(ctx context.Context, req *protoobject.DeleteRequest) (*p
 		return s.makeStatusDeleteResponse(err, req), nil
 	}
 
-	cp := objutil.CommonPrmFromRequest(reqMD.ttl, reqMD.xHeaders, reqMD.tokens)
+	cp := objutil.CommonPrmFromRequest(reqMD.ttl, reqMD.tokens)
 
 	var rb protoobject.DeleteResponse_Body
 
@@ -997,7 +997,7 @@ func (x *headResponse) WriteHeader(hdr *object.Object) error {
 // converts original request into parameters accepted by the internal handler.
 // Note that the response is untouched within this call.
 func convertHeadPrm(cnr container.Container, req *protoobject.HeadRequest, resp *protoobject.HeadResponse, cnrID cid.ID, objID oid.ID, reqMD requestMetadata) (getsvc.HeadPrm, error) {
-	cp := objutil.CommonPrmFromRequest(reqMD.ttl, reqMD.xHeaders, reqMD.tokens)
+	cp := objutil.CommonPrmFromRequest(reqMD.ttl, reqMD.tokens)
 
 	var p getsvc.HeadPrm
 
@@ -1509,7 +1509,7 @@ func convertGetPrm(cnr container.Container, req *protoobject.GetRequest, stream 
 		}
 	}
 
-	cp := objutil.CommonPrmFromRequest(reqMD.ttl, reqMD.xHeaders, reqMD.tokens)
+	cp := objutil.CommonPrmFromRequest(reqMD.ttl, reqMD.tokens)
 
 	var p getsvc.Prm
 

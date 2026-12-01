@@ -198,7 +198,6 @@ type requestMetadata struct {
 	sessionTokenMessage   *protosession.SessionTokenV2
 	sessionV1TokenMessage *protosession.SessionToken
 	ttl                   uint32
-	xHeaders              []*protosession.XHeader
 }
 
 func (s *Server) checkContainerRevision(clientCnrRev uint64, cID cid.ID) error {
@@ -265,7 +264,6 @@ func (s *Server) _handleRequestMetaHeader(metaHdr *protosession.RequestMetaHeade
 		reqMD.tokens.Bearer = &token
 	}
 
-	reqMD.xHeaders = metaHdr.XHeaders
 	reqMD.sessionTokenMessage = metaHdr.SessionTokenV2
 	reqMD.sessionV1TokenMessage = metaHdr.SessionToken
 

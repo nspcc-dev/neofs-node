@@ -14,7 +14,6 @@ import (
 
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
-	"github.com/nspcc-dev/neofs-node/pkg/services/object/common"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/util"
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/container"
@@ -24,7 +23,6 @@ import (
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
 	oidtest "github.com/nspcc-dev/neofs-sdk-go/object/id/test"
-	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
 )
@@ -1253,17 +1251,6 @@ func TestGetRemoteSmall(t *testing.T) {
 			})
 		})
 	})
-}
-
-func parameterizeXHeaders(t testing.TB, p *Prm, ss []string) {
-	xs := make([]*protosession.XHeader, len(ss))
-	for i := 0; i < len(ss); i += 2 {
-		xs[i] = &protosession.XHeader{Key: ss[i], Value: ss[i+1]}
-	}
-
-	cp := util.CommonPrmFromRequest(0, xs, common.RequestTokens{})
-
-	p.SetCommonParameters(cp)
 }
 
 func TestSimpleObjectWriterPayloadLimit(t *testing.T) {

@@ -200,7 +200,7 @@ func TestServer_Get_Local(t *testing.T) {
 	})
 
 	t.Run("EC part", func(t *testing.T) {
-		const anyRuleIdx = 13
+		const anyRuleIdx = 3
 		const anyPartIdx = 42
 
 		handlerFSChain.ecRules = make([]iec.Rule, anyRuleIdx+1)
@@ -219,9 +219,9 @@ func TestServer_Get_Local(t *testing.T) {
 		require.NoError(t, storage.Put(context.Background(), &part, nil))
 
 		req := newUnsignedLocalGetRequest(version.Current(), parentHdr.Address())
-		req.MetaHeader.XHeaders = []*protosession.XHeader{
-			{Key: "__NEOFS__EC_RULE_IDX", Value: strconv.Itoa(anyRuleIdx)},
-			{Key: "__NEOFS__EC_PART_IDX", Value: strconv.Itoa(anyPartIdx)},
+		req.Body.EcPartId = &protoobject.ECPartID{
+			RuleIndex: anyRuleIdx,
+			PartIndex: new(uint32(anyPartIdx)),
 		}
 		signGetRequest(t, req, signer)
 
