@@ -190,6 +190,9 @@ func handleGetResponseBodyOneof(prog *getStreamProgress, buffers iprotobuf.Buffe
 			if !prog.headWas || prog.splitInfoWas {
 				return errors.New("incorrect message sequence")
 			}
+			if buffers.Len() == 0 {
+				return errors.New("empty data chunk")
+			}
 			oneofNum, oneofFld = num, buffers
 		}
 		return nil
@@ -801,6 +804,10 @@ func (x *getECTransport) copyRemotePartRangeWithRequest(ctx context.Context, con
 		if chunkLen < 0 {
 			respBuf.Free()
 			return 0, errors.New("none of the supported oneof fields are specified")
+		}
+		if chunkLen == 0 {
+			respBuf.Free()
+			return 0, errors.New("empty data chunk")
 		}
 
 		if copied+uint64(chunkLen) > ln {
