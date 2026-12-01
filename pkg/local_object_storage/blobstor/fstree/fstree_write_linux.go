@@ -200,12 +200,14 @@ func (w *linuxWriter) finalize() error {
 type linuxFileWriteStream struct {
 	targetPath string
 	fd         int // negative when aborted
+	noSync     bool
 }
 
-func newLinuxFileWriteStream(targetPath string, fd int) *linuxFileWriteStream {
+func newLinuxFileWriteStream(targetPath string, fd int, noSync bool) *linuxFileWriteStream {
 	return &linuxFileWriteStream{
 		targetPath: targetPath,
 		fd:         fd,
+		noSync:     noSync,
 	}
 }
 
@@ -239,8 +241,11 @@ func (x *linuxFileWriteStream) Close() error {
 	}
 	fd := x.fd
 	x.fd = -1
-	if err := unix.Fdatasync(fd); err != nil {
-		return convertLinuxError(err)
+	if !x.noSync {
+		if err := unix.Fdatasync(fd); err != nil {
+			_ = unix.Close(fd)
+			return convertLinuxError(err)
+		}
 	}
 	err := linuxLinkatAndClose(fd, x.targetPath)
 	return convertLinuxError(err)
@@ -261,7 +266,7 @@ func (w *linuxWriter) initWriteData(filePath string) (blobstor.PutStream, func()
 		return nil, nil, convertLinuxError(err)
 	}
 
-	stream := newLinuxFileWriteStream(filePath, fd)
+	stream := newLinuxFileWriteStream(filePath, fd, w.noSync)
 	return stream, stream.abort, nil
 }
 
