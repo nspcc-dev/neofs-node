@@ -243,6 +243,7 @@ func (x *linuxFileWriteStream) Close() error {
 	x.fd = -1
 	if !x.noSync {
 		if err := unix.Fdatasync(fd); err != nil {
+			_ = unix.Close(fd)
 			return convertLinuxError(err)
 		}
 	}
