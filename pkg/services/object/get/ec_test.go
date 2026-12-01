@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
 	"testing"
 	"testing/iotest"
 
@@ -34,85 +33,6 @@ func TestService_Get_EC_Part(t *testing.T) {
 	parentID := oidtest.ID()
 	parentAddr := oid.NewAddress(cnr, parentID)
 
-	t.Run("invalid request", func(t *testing.T) {
-		svc := New(unimplementedNeoFSNet{})
-		for _, tc := range []struct {
-			name      string
-			xs        []string
-			assertErr func(t *testing.T, err error)
-		}{
-			{name: "part idx only", xs: []string{
-				"__NEOFS__EC_PART_IDX", "0",
-			}, assertErr: func(t *testing.T, err error) {
-				require.ErrorContains(t, err, "EC rule index must be set in a correct EC part GET request")
-			}},
-			{name: "empty rule idx", xs: []string{
-				"__NEOFS__EC_RULE_IDX", "", "__NEOFS__EC_PART_IDX", "0",
-			}, assertErr: func(t *testing.T, err error) {
-				require.ErrorContains(t, err, "EC rule index must be set in a correct EC part GET request")
-			}},
-			{name: "non-numeric rule idx", xs: []string{
-				"__NEOFS__EC_RULE_IDX", "foo", "__NEOFS__EC_PART_IDX", "0",
-			}, assertErr: func(t *testing.T, err error) {
-				require.ErrorContains(t, err, "invalid __NEOFS__EC_RULE_IDX X-header")
-				require.ErrorContains(t, err, "invalid syntax")
-			}},
-			{name: "float rule idx", xs: []string{
-				"__NEOFS__EC_RULE_IDX", "0.1", "__NEOFS__EC_PART_IDX", "0",
-			}, assertErr: func(t *testing.T, err error) {
-				require.ErrorContains(t, err, "invalid __NEOFS__EC_RULE_IDX X-header")
-				require.ErrorContains(t, err, "invalid syntax")
-			}},
-			{name: "negative rule idx", xs: []string{
-				"__NEOFS__EC_RULE_IDX", "-1", "__NEOFS__EC_PART_IDX", "0",
-			}, assertErr: func(t *testing.T, err error) {
-				require.ErrorContains(t, err, "invalid __NEOFS__EC_RULE_IDX X-header")
-				require.ErrorContains(t, err, "invalid syntax")
-			}},
-			{name: "rule idx overflow", xs: []string{
-				"__NEOFS__EC_RULE_IDX", "256", "__NEOFS__EC_PART_IDX", "0",
-			}, assertErr: func(t *testing.T, err error) {
-				require.ErrorContains(t, err, "invalid __NEOFS__EC_RULE_IDX X-header")
-				require.ErrorContains(t, err, "value out of range")
-			}},
-			{name: "non-numeric part idx", xs: []string{
-				"__NEOFS__EC_RULE_IDX", "0", "__NEOFS__EC_PART_IDX", "foo",
-			}, assertErr: func(t *testing.T, err error) {
-				require.ErrorContains(t, err, "invalid __NEOFS__EC_PART_IDX X-header")
-				require.ErrorContains(t, err, "invalid syntax")
-			}},
-			{name: "float part idx", xs: []string{
-				"__NEOFS__EC_RULE_IDX", "0", "__NEOFS__EC_PART_IDX", "0.1",
-			}, assertErr: func(t *testing.T, err error) {
-				require.ErrorContains(t, err, "invalid __NEOFS__EC_PART_IDX X-header")
-				require.ErrorContains(t, err, "invalid syntax")
-			}},
-			{name: "negative part idx", xs: []string{
-				"__NEOFS__EC_RULE_IDX", "0", "__NEOFS__EC_PART_IDX", "-1",
-			}, assertErr: func(t *testing.T, err error) {
-				require.ErrorContains(t, err, "invalid __NEOFS__EC_PART_IDX X-header")
-				require.ErrorContains(t, err, "invalid syntax")
-			}},
-			{name: "part idx overflow", xs: []string{
-				"__NEOFS__EC_RULE_IDX", "0", "__NEOFS__EC_PART_IDX", "256",
-			}, assertErr: func(t *testing.T, err error) {
-				require.ErrorContains(t, err, "invalid __NEOFS__EC_PART_IDX X-header")
-				require.ErrorContains(t, err, "value out of range")
-			}},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				var prm Prm
-				prm.WithAddress(parentAddr)
-				prm.SetObjectWriter(unimplementedObjectWriter{})
-				parameterizeXHeaders(t, &prm, tc.xs) // TODO: parameterizePartInfoString
-
-				err := svc.Get(ctx, prm)
-				require.ErrorContains(t, err, "invalid request")
-				tc.assertErr(t, err)
-			})
-		}
-	})
-
 	pi := iec.PartInfo{
 		RuleIndex: 12,
 		Index:     34,
@@ -137,7 +57,7 @@ func TestService_Get_EC_Part(t *testing.T) {
 		prm.WithAddress(parentAddr)
 		prm.WithContainer(cnr)
 		prm.SetObjectWriter(unimplementedObjectWriter{})
-		parameterizePartInfo(t, &prm, pi)
+		prm.ECPartSelector = &pi
 
 		err := svc.Get(ctx, prm)
 		require.EqualError(t, err, "invalid request: EC part requested in container without EC policy")
@@ -160,7 +80,7 @@ func TestService_Get_EC_Part(t *testing.T) {
 		var prm Prm
 		prm.WithAddress(parentAddr)
 		prm.SetObjectWriter(unimplementedObjectWriter{})
-		parameterizePartInfo(t, &prm, pi)
+		prm.ECPartSelector = &pi
 
 		err := svc.Get(ctx, prm)
 		require.ErrorIs(t, err, localStorageErr)
@@ -210,7 +130,7 @@ func TestService_Get_EC_Part(t *testing.T) {
 		var prm Prm
 		prm.WithAddress(parentAddr)
 		prm.SetObjectWriter(&w)
-		parameterizePartInfo(t, &prm, pi)
+		prm.ECPartSelector = &pi
 
 		err := svc.Get(ctx, prm)
 		require.ErrorIs(t, err, readErr)
@@ -248,7 +168,7 @@ func TestService_Get_EC_Part(t *testing.T) {
 		var prm Prm
 		prm.WithAddress(parentAddr)
 		prm.SetObjectWriter(&w)
-		parameterizePartInfo(t, &prm, pi)
+		prm.ECPartSelector = &pi
 
 		err := svc.Get(ctx, prm)
 		require.ErrorIs(t, err, writeHeaderErr)
@@ -285,7 +205,7 @@ func TestService_Get_EC_Part(t *testing.T) {
 		var prm Prm
 		prm.WithAddress(parentAddr)
 		prm.SetObjectWriter(&w)
-		parameterizePartInfo(t, &prm, pi)
+		prm.ECPartSelector = &pi
 
 		err := svc.Get(ctx, prm)
 		require.ErrorIs(t, err, writeChunkErr)
@@ -301,11 +221,11 @@ func TestService_Get_EC_Part(t *testing.T) {
 
 		var prm Prm
 		prm.WithAddress(parentAddr)
-		parameterizePartInfoString(t, &prm, "1", "")
+		prm.ECPartSelector = &iec.PartInfo{RuleIndex: 1, Index: -1}
 
 		err := svc.Get(ctx, prm)
 		require.ErrorIs(t, err, placementErr)
-		require.EqualError(t, err, fmt.Sprintf("invalid request: missing %s and calculating node's EC part finished with error: %s", object.AttributeECPartIndex, placementErr))
+		require.EqualError(t, err, fmt.Sprintf("invalid request: missing EC part index and calculating node's EC part finished with error: %s", placementErr))
 	})
 
 	svc := New(&mockNeoFSNet{
@@ -330,7 +250,7 @@ func TestService_Get_EC_Part(t *testing.T) {
 	var prm Prm
 	prm.WithAddress(parentAddr)
 	prm.SetObjectWriter(&w)
-	parameterizePartInfo(t, &prm, pi)
+	prm.ECPartSelector = &pi
 
 	err = svc.Get(ctx, prm)
 	require.NoError(t, err)
@@ -1001,17 +921,6 @@ func TestReadSizeSplitLinkerPayload(t *testing.T) {
 	t.Run("canceled", func(t *testing.T) {
 		_, err := svc.readSizeSplitLinkerPayload(uint64(limit), iotest.ErrReader(status.Error(codes.Canceled, "canceled")))
 		require.ErrorIs(t, err, context.Canceled)
-	})
-}
-
-func parameterizePartInfo(t testing.TB, p *Prm, pi iec.PartInfo) {
-	parameterizePartInfoString(t, p, strconv.Itoa(pi.RuleIndex), strconv.Itoa(pi.Index))
-}
-
-func parameterizePartInfoString(t testing.TB, p *Prm, ruleIdx, partIdx string) {
-	parameterizeXHeaders(t, p, []string{
-		"__NEOFS__EC_RULE_IDX", ruleIdx,
-		"__NEOFS__EC_PART_IDX", partIdx,
 	})
 }
 

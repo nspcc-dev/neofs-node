@@ -66,7 +66,7 @@ func TestServer_Head_Local(t *testing.T) {
 	}
 
 	t.Run("EC part", func(t *testing.T) {
-		const anyRuleIdx = 13
+		const anyRuleIdx = 3
 		const anyPartIdx = 42
 
 		handlerFSChain.ecRules = make([]iec.Rule, anyRuleIdx+1)
@@ -82,11 +82,11 @@ func TestServer_Head_Local(t *testing.T) {
 		require.NoError(t, storage.Put(context.Background(), &partHdr, nil))
 
 		req := newUnsignedLocalHeadRequest(version.Current(), obj.Address())
-		req.MetaHeader.XHeaders = []*protosession.XHeader{
-			{Key: "__NEOFS__EC_RULE_IDX", Value: strconv.Itoa(anyRuleIdx)},
-			{Key: "__NEOFS__EC_PART_IDX", Value: strconv.Itoa(anyPartIdx)},
+		req.Body.EcPartId = &protoobject.ECPartID{
+			RuleIndex: anyRuleIdx,
+			PartIndex: new(uint32(anyPartIdx)),
 		}
-		req.MetaHeader.Ttl = 2 // to show it has no effect w/ EC X-headers
+		req.MetaHeader.Ttl = 2 // to show it has no effect w/ EC part ID
 		signHeadRequest(t, req, signer)
 
 		assertHeadRequestOK(t, srv, req, partHdr, true)

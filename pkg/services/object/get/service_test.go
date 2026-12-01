@@ -27,7 +27,7 @@ func newCommonParameters(local bool) *util.CommonPrm {
 		ttl = 1
 	}
 
-	return util.CommonPrmFromRequest(ttl, nil, common.RequestTokens{})
+	return util.CommonPrmFromRequest(ttl, common.RequestTokens{})
 }
 
 // TODO: share.
