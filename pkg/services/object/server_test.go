@@ -712,6 +712,24 @@ func TestServer_Replicate(t *testing.T) {
 		require.NoError(t, err)
 		require.EqualValues(t, 1024, resp.GetStatus().GetCode())
 		require.Equal(t, "failed to store object locally: any error", resp.GetStatus().GetMessage())
+
+		for _, tc := range []struct {
+			name string
+			err  error
+			code uint32
+		}{
+			{"object locked", apistatus.ErrObjectLocked, 2050},
+			{"object already removed", apistatus.ErrObjectAlreadyRemoved, 2052},
+			{"busy", apistatus.ErrBusy, 1029},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s.storeErr = fmt.Errorf("local storage: %w", tc.err)
+				resp, err := srv.Replicate(t.Context(), req)
+				require.NoError(t, err)
+				require.Equal(t, tc.code, resp.GetStatus().GetCode())
+				require.ErrorIs(t, apistatus.ToError(resp.GetStatus()), tc.err)
+			})
+		}
 	})
 
 	t.Run("meta information signature", func(t *testing.T) {

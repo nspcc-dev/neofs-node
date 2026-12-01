@@ -13,6 +13,7 @@ import (
 
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
 	"github.com/nspcc-dev/neofs-node/pkg/services/meta"
+	svcutil "github.com/nspcc-dev/neofs-node/pkg/services/util"
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
@@ -385,6 +386,54 @@ func TestIterateNodesForObject(t *testing.T) {
 			failing(cnrNodes[0][0].PublicKey(), cnrNodes[0][1].PublicKey(), cnrNodes[0][3].PublicKey()))
 		require.ErrorContains(t, err, "any node error")
 	})
+	t.Run("typed failure from broadcast nodes", func(t *testing.T) {
+		objID := oidtest.ID()
+		cnrNodes := allocNodes([]uint{3})
+		iter := placementIterator{
+			log:      zaptest.NewLogger(t),
+			neoFSNet: new(testNetwork),
+		}
+		for _, tc := range []struct {
+			name    string
+			nodeErr error
+			wantErr error
+		}{
+			{"no replicas stored", apistatus.ErrServerInternal, apistatus.ErrObjectLocked},
+			{"object status takes precedence over busy", apistatus.ErrBusy, apistatus.ErrObjectLocked},
+			{"partially stored", nil, apistatus.ErrIncomplete},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				err := iter.iterateNodesForObject(objID, []uint{2}, cnrNodes, true, func(node nodeDesc) error {
+					switch string(node.info.PublicKey()) {
+					case string(cnrNodes[0][0].PublicKey()):
+						return tc.nodeErr
+					case string(cnrNodes[0][1].PublicKey()):
+						return fmt.Errorf("replication failed: %w", apistatus.ErrObjectLocked)
+					default:
+						return errors.New("connection failed")
+					}
+				})
+				require.ErrorIs(t, err, tc.wantErr)
+				require.ErrorIs(t, apistatus.ToError(svcutil.ToStatus(err)), tc.wantErr)
+			})
+		}
+	})
+	t.Run("cause comes from the failed rule", func(t *testing.T) {
+		nodes := allocNodes([]uint{2, 1})
+		iter := placementIterator{log: zaptest.NewLogger(t), neoFSNet: new(testNetwork)}
+		err := iter.iterateNodesForObject(oidtest.ID(), []uint{1, 1}, nodes, true, func(node nodeDesc) error {
+			if node.placementVector == 1 {
+				return apistatus.ErrBusy
+			}
+			if bytes.Equal(node.info.PublicKey(), nodes[0][0].PublicKey()) {
+				return apistatus.ErrObjectLocked
+			}
+			return nil
+		})
+		require.ErrorIs(t, err, apistatus.ErrIncomplete)
+		require.ErrorContains(t, err, apistatus.ErrBusy.Error())
+		require.NotContains(t, err.Error(), apistatus.ErrObjectLocked.Error())
+	})
 	t.Run("not enough nodes a priori", func(t *testing.T) {
 		// nodes: [A B] [C D E] [F]
 		// policy: [2 4 1]
@@ -412,7 +461,8 @@ func TestIterateNodesForObject(t *testing.T) {
 			}
 			return nil
 		})
-		require.EqualError(t, err, "incomplete object PUT by placement: "+
+		require.ErrorIs(t, err, apistatus.ErrIncomplete)
+		require.ErrorContains(t, err, "incomplete object PUT by placement: "+
 			"number of replicas cannot be met for list #1: 4 required, 3 nodes remaining")
 		// assert that we processed 1st list and did not even try to access
 		// nodes from the 2nd one
@@ -443,9 +493,10 @@ func TestIterateNodesForObject(t *testing.T) {
 			}
 			return nil
 		})
-		require.EqualError(t, err, "incomplete object PUT by placement: "+
+		require.ErrorIs(t, err, apistatus.ErrIncomplete)
+		require.ErrorContains(t, err, "incomplete object PUT by placement: "+
 			"number of replicas cannot be met for list #1: 2 required, 1 nodes remaining "+
-			"(last node error: any node error)")
+			"(node error: any node error)")
 		require.Len(t, handlerCalls, 4)
 		require.ElementsMatch(t, handlerCalls[:2], [][]byte{
 			cnrNodes[0][0].PublicKey(), cnrNodes[0][1].PublicKey(),

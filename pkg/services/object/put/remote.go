@@ -312,9 +312,12 @@ func replicationResultFromResponse(m *protoobject.ReplicateResponse) ([]byte, er
 
 func handleReplicationResultFromResponse(st *protostatus.Status, sig []byte) ([]byte, error) {
 	err := apistatus.ToError(st)
-	if err != nil {
-		return nil, err
+	if err == nil {
+		return sig, nil
 	}
-
-	return sig, nil
+	if errors.Is(err, apistatus.ErrIncomplete) {
+		// Replication stores one replica; a partial result does not confirm it.
+		return nil, errors.New("unexpected replication status: " + err.Error())
+	}
+	return nil, err
 }

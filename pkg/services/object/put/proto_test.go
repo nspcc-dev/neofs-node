@@ -4,15 +4,26 @@ import (
 	"crypto/rand"
 	"testing"
 
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
 	neofscryptotest "github.com/nspcc-dev/neofs-sdk-go/crypto/test"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oidtest "github.com/nspcc-dev/neofs-sdk-go/object/id/test"
 	objecttest "github.com/nspcc-dev/neofs-sdk-go/object/test"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
+	protostatus "github.com/nspcc-dev/neofs-sdk-go/proto/status"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestReplicationResultFromResponse(t *testing.T) {
+	res, err := replicationResultFromResponse(&protoobject.ReplicateResponse{
+		Status: &protostatus.Status{Code: protostatus.IncompleteSuccess, Message: "partial result"},
+	})
+	require.Nil(t, res)
+	require.ErrorContains(t, err, "partial result")
+	require.NotErrorIs(t, err, apistatus.ErrIncomplete)
+}
 
 func TestUnaryReplicateRequest(t *testing.T) {
 	// prepare replicated object
