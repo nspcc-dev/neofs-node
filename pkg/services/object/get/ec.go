@@ -30,6 +30,8 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+var errECPartNodesFailed = errors.New("all nodes failed")
+
 type tooManyPartsUnavailableError int
 
 func (x tooManyPartsUnavailableError) Error() string {
@@ -216,7 +218,7 @@ func (s *Service) copyECObject(ctx context.Context, cnr cid.ID, parent oid.ID, r
 
 	// TODO: sort EC rules by complexity and try simpler ones first. Note that rule idxs passed as arguments must be kept.
 	for i := range rules {
-		obj, err := s.restoreFromECPartsByRule(ctx, cnr, parent, rules[i], i, sortedNodeLists[i])
+		obj, err := s.restoreFromECPartsByRule(ctx, cnr, parent, rules[i], i, sortedNodeLists[i], 0)
 		if err == nil {
 			if obj.Type() == object.TypeLink && obj.GetID() != parent {
 				return s.copySplitECObjectByLinker(ctx, dst, cnr, parent, rules, sortedNodeLists, i, obj)
@@ -332,7 +334,7 @@ nextPart:
 
 		// TODO: limit per-rule context? https://github.com/nspcc-dev/neofs-node/issues/3560
 		for ; fromRule < len(rules); fromRule++ {
-			obj, err := s.restoreFromECPartsByRule(ctx, cnr, partID, rules[fromRule], fromRule, sortedNodeLists[fromRule])
+			obj, err := s.restoreFromECPartsByRule(ctx, cnr, partID, rules[fromRule], fromRule, sortedNodeLists[fromRule], 0)
 			if err == nil {
 				if obj.Type() == object.TypeLink { // prevents recursion, i.e. size-split of size-split object
 					return fmt.Errorf("get size-split part #%d=%s: unexpected linker", partIdx, partID)
@@ -374,7 +376,9 @@ nextPart:
 //
 // Returns [apistatus.ErrObjectAlreadyRemoved] if the object was marked for
 // removal.
-func (s *Service) restoreFromECPartsByRule(ctx context.Context, cnr cid.ID, parent oid.ID, rule iec.Rule, ruleIdx int, sortedNodes []netmap.NodeInfo) (object.Object, error) {
+//
+// firstDataPart skips leading data parts already known to be unavailable.
+func (s *Service) restoreFromECPartsByRule(ctx context.Context, cnr cid.ID, parent oid.ID, rule iec.Rule, ruleIdx int, sortedNodes []netmap.NodeInfo, firstDataPart int) (object.Object, error) {
 	var hdr object.Object
 	var gotHdr atomic.Bool
 	parts := make([][]byte, rule.DataPartNum+rule.ParityPartNum)
@@ -398,7 +402,8 @@ func (s *Service) restoreFromECPartsByRule(ctx context.Context, cnr cid.ID, pare
 	//   If so, it's better to do it in the same routine.
 	eg, gCtx := errgroup.WithContext(ctx)
 	var failCounter atomic.Uint32
-	for i := range int(rule.DataPartNum) {
+	failCounter.Store(uint32(firstDataPart))
+	for i := firstDataPart; i < int(rule.DataPartNum); i++ {
 		partIdx := i
 		eg.Go(func() error {
 			parentHdr, partPayload, err := s.getECPart(gCtx, cnr, parent, rule, ruleIdx, sortedNodes, partIdx)
@@ -559,7 +564,7 @@ func (s *Service) getECPartStream(ctx context.Context, cnr cid.ID, parent oid.ID
 		}
 	}
 
-	return object.Object{}, nil, errors.New("all nodes failed")
+	return object.Object{}, nil, errECPartNodesFailed
 }
 
 // reads object for EC part which should produced for parent object and
@@ -1037,6 +1042,10 @@ func (s *Service) copyECObjectRangeByRule(ctx context.Context, dst ChunkWriter, 
 
 	partHdr, firstPartStream, err := s.getECPartStream(stageCtx, cnr, parent, rule, ruleIdx, sortedNodes, 0)
 	if err != nil {
+		if ctx.Err() == nil && (errors.Is(err, errECPartNodesFailed) || errors.Is(err, stageCtx.Err())) {
+			cancel()
+			return s.copyRestoredECObjectRange(ctx, dst, cnr, parent, rule, ruleIdx, sortedNodes, resolveRange)
+		}
 		return 0, 0, fmt.Errorf("resolve parent payload length: %w", err)
 	}
 	if firstPartStream != nil {
@@ -1070,6 +1079,34 @@ func (s *Service) copyECObjectRangeByRule(ctx context.Context, dst ChunkWriter, 
 		pldLen, off, ln, firstPartStream)
 
 	return written, pldLen, err
+}
+
+func (s *Service) copyRestoredECObjectRange(ctx context.Context, dst ChunkWriter, cnr cid.ID, parent oid.ID,
+	rule iec.Rule, ruleIdx int, sortedNodes []netmap.NodeInfo, resolveRange resolveECObjectRangeFunc) (uint64, uint64, error) {
+	obj, err := s.restoreFromECPartsByRule(ctx, cnr, parent, rule, ruleIdx, sortedNodes, 1)
+	if err != nil {
+		return 0, 0, fmt.Errorf("restore object for ranged GET: %w", err)
+	}
+	if obj.Type() == object.TypeLink {
+		return 0, 0, sizeSplitinkerError(obj)
+	}
+
+	if err := verifyParentHeaderID(&obj, parent); err != nil {
+		return 0, 0, fmt.Errorf("verify restored EC object header: %w", err)
+	}
+	payload := obj.Payload()
+	pldLen := obj.PayloadSize()
+	if uint64(len(payload)) != pldLen {
+		return 0, 0, fmt.Errorf("restored payload length %d differs from header length %d", len(payload), pldLen)
+	}
+	off, ln, err := resolveRange(obj.CutPayload())
+	if err != nil || ln == 0 {
+		return 0, pldLen, err
+	}
+	if err := dst.WriteChunk(payload[off : off+ln]); err != nil {
+		return 0, pldLen, fmt.Errorf("%w: write recovered EC range: %w", ErrResponseStreamFailure, err)
+	}
+	return ln, pldLen, nil
 }
 
 func (s *Service) copyECObjectRangeByParts(ctx context.Context, dst ChunkWriter, localNodeKey ecdsa.PrivateKey, cnr cid.ID,
