@@ -1,6 +1,7 @@
 package container_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -24,6 +25,7 @@ import (
 	eacltest "github.com/nspcc-dev/neofs-sdk-go/eacl/test"
 	protoacl "github.com/nspcc-dev/neofs-sdk-go/proto/acl"
 	protocontainer "github.com/nspcc-dev/neofs-sdk-go/proto/container"
+	protoencoding "github.com/nspcc-dev/neofs-sdk-go/proto/encoding"
 	protonetmap "github.com/nspcc-dev/neofs-sdk-go/proto/netmap"
 	"github.com/nspcc-dev/neofs-sdk-go/proto/refs"
 	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
@@ -128,13 +130,63 @@ type testFSChain struct {
 	getErr   error
 	cnrs     map[cid.ID]container.Container
 	nnsUsers map[string]neoutil.Uint160
+
+	contractCalled contractPutCall
 }
 
-func (testFSChain) Put(context.Context, container.Container, []byte, []byte, []byte, *eacl.Table, []byte, []byte, []byte) (cid.ID, error) {
-	return cid.ID{}, errors.New("unimplemented")
+type contractPutCall struct {
+	cnr                           container.Container
+	pub, sig                      []byte
+	sessionToken                  []byte
+	eACL                          *eacl.Table
+	eaclPub, eaclSig, origRequest []byte
 }
 
-func (x testFSChain) Get(id cid.ID) (container.Container, error) {
+func (x *testFSChain) checkPutCall(cnr container.Container, pub, sig []byte, sessionToken []byte, eACL *eacl.Table, eaclPub, eaclSig []byte, origRequest []byte) error {
+	if !bytes.Equal(x.contractCalled.cnr.Marshal(), cnr.Marshal()) {
+		return errors.New("[test] containers are not equal")
+	}
+	if !bytes.Equal(x.contractCalled.pub, pub) {
+		return errors.New("[test] container signature pub keys are not equal")
+	}
+	if !bytes.Equal(x.contractCalled.sig, sig) {
+		return errors.New("[test] container signatures are not equal")
+	}
+	if !bytes.Equal(x.contractCalled.sessionToken, sessionToken) {
+		return errors.New("[test] session tokens are not equal")
+	}
+	if !bytes.Equal(x.contractCalled.eACL.Marshal(), eACL.Marshal()) {
+		return errors.New("[test] tables are not equal")
+	}
+	if !bytes.Equal(x.contractCalled.eaclPub, eaclPub) {
+		return errors.New("[test] eACL signature keys are not equal")
+	}
+	if !bytes.Equal(x.contractCalled.eaclSig, eaclSig) {
+		return errors.New("[test] eACL signatures are not equal")
+	}
+	if !bytes.Equal(x.contractCalled.origRequest, origRequest) {
+		return errors.New("[test] original requests are not equal")
+	}
+
+	return nil
+}
+
+func (x *testFSChain) Put(_ context.Context, cnr container.Container, pub, sig []byte, sessionToken []byte, eACL *eacl.Table, eaclPub, eaclSig []byte, origRequest []byte) (cid.ID, error) {
+	x.contractCalled = contractPutCall{
+		cnr:          cnr,
+		pub:          pub,
+		sig:          sig,
+		sessionToken: sessionToken,
+		eACL:         eACL,
+		eaclPub:      eaclPub,
+		eaclSig:      eaclSig,
+		origRequest:  origRequest,
+	}
+
+	return cid.NewFromMarshalledContainer(cnr.Marshal()), nil
+}
+
+func (x *testFSChain) Get(id cid.ID) (container.Container, error) {
 	if x.getErr != nil {
 		return container.Container{}, x.getErr
 	}
@@ -145,29 +197,29 @@ func (x testFSChain) Get(id cid.ID) (container.Container, error) {
 	return cnr, nil
 }
 
-func (testFSChain) List(user.ID) ([]cid.ID, error) {
+func (x *testFSChain) List(user.ID) ([]cid.ID, error) {
 	return nil, errors.New("unimplemented")
 }
 
-func (testFSChain) PutEACL(context.Context, eacl.Table, []byte, []byte, []byte, []byte) error {
+func (x *testFSChain) PutEACL(context.Context, eacl.Table, []byte, []byte, []byte, []byte) error {
 	return nil
 }
 
-func (testFSChain) GetEACL(cid.ID) (eacl.Table, error) {
+func (x *testFSChain) GetEACL(cid.ID) (eacl.Table, error) {
 	return eacl.Table{}, errors.New("unimplemented")
 }
 
-func (testFSChain) Delete(context.Context, cid.ID, []byte, []byte, []byte, []byte) error {
+func (x *testFSChain) Delete(context.Context, cid.ID, []byte, []byte, []byte, []byte) error {
 	return nil
 }
 
-func (x testFSChain) GetEpochBlock(uint64) (uint32, error) { panic("unimplemented") }
+func (x *testFSChain) GetEpochBlock(uint64) (uint32, error) { panic("unimplemented") }
 
-func (x testFSChain) GetEpochBlockByTime(uint32) (uint32, error) {
+func (x *testFSChain) GetEpochBlockByTime(uint32) (uint32, error) {
 	panic("unimplemented")
 }
 
-func (x testFSChain) InvokeContainedScript(*transaction.Transaction, *block.Header, *trigger.Type, *bool) (*result.Invoke, error) {
+func (x *testFSChain) InvokeContainedScript(*transaction.Transaction, *block.Header, *trigger.Type, *bool) (*result.Invoke, error) {
 	panic("unimplemented")
 }
 
@@ -182,15 +234,15 @@ func (x testFSChain) HasUserInNNS(name string, addr neoutil.Uint160) (bool, erro
 	return storedAddr.Equals(addr), nil
 }
 
-func (x testFSChain) MsPerBlock() (int64, error) {
+func (x *testFSChain) MsPerBlock() (int64, error) {
 	return 0, nil
 }
 
-func (testFSChain) SetAttribute(context.Context, cid.ID, string, string, uint64, []byte, []byte, []byte, []byte) error {
+func (x *testFSChain) SetAttribute(context.Context, cid.ID, string, string, uint64, []byte, []byte, []byte, []byte) error {
 	return errors.New("unimplemented")
 }
 
-func (testFSChain) RemoveAttribute(context.Context, cid.ID, string, uint64, []byte, []byte, []byte, []byte) error {
+func (x *testFSChain) RemoveAttribute(context.Context, cid.ID, string, uint64, []byte, []byte, []byte, []byte) error {
 	return errors.New("unimplemented")
 }
 
@@ -422,7 +474,7 @@ func TestSessionVerb(t *testing.T) {
 	var cnr container.Container
 	cnr.SetOwner(owner.ID)
 
-	var fsChain testFSChain
+	var fsChain = new(testFSChain)
 	fsChain.cnrs = map[cid.ID]container.Container{
 		cnrID: cnr,
 	}
@@ -506,8 +558,8 @@ func TestServer_Put(t *testing.T) {
 			epoch: currentEpoch,
 		}
 
-		fsChain      unimplementedFSChain
-		cnrContract  unimplementedContainerContract
+		fsChain      = new(testFSChain)
+		cnrContract  = fsChain
 		nmContract   unimplementedNetmapContract
 		timeProvider testTimeProvider
 
@@ -525,9 +577,13 @@ func TestServer_Put(t *testing.T) {
 	)
 
 	t.Run("missing eACL signature", func(t *testing.T) {
-		var cnr container.Container
+		var (
+			cnr       container.Container
+			eaclTable = eacltest.Table()
+		)
 		require.NoError(t, cnr.FromProtoMessage(mCnr))
 		cID := cid.NewFromMarshalledContainer(cnr.Marshal())
+		eaclTable.SetCID(cID)
 
 		req := &protocontainer.PutRequest{
 			Body: &protocontainer.PutRequest_Body{
@@ -536,9 +592,7 @@ func TestServer_Put(t *testing.T) {
 					Key:  usr.PublicKeyBytes,
 					Sign: []byte("any signature"),
 				},
-				Eacl: &protoacl.EACLTable{
-					ContainerId: cID.ProtoMessage(),
-				},
+				Eacl: eaclTable.ProtoMessage(),
 				// EaclSignature deliberately omitted.
 			},
 			MetaHeader: &protosession.RequestMetaHeader{
@@ -585,7 +639,45 @@ func TestServer_Put(t *testing.T) {
 
 		require.EqualValues(t, 1024, resp.MetaHeader.Status.Code)
 		require.Equal(t, "missing signature key for optional eACL table", resp.MetaHeader.Status.Message)
+
+		// 2.29+ requests
+
+		req.MetaHeader.Version = version.Current().ProtoMessage()
+		req.Body.Signature = nil
+		req.Body.EaclSignature = nil
+		req.VerifyHeader, err = neofscrypto.SignRequest(usr, req, magicNumber, protocontainer.ContainerService_Put_FullMethodName, nil)
+		require.NoError(t, err)
+
+		cnrRaw := make([]byte, req.Body.Container.MarshaledSize())
+		req.Body.Container.MarshalStable(cnrRaw)
+
+		var rawRequest = marshalRequest(req.GetBody(), req.GetMetaHeader(), req.GetVerifyHeader())
+		resp, err = svc.Put(ctx, req)
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+		require.Equal(t, cID[:], resp.GetBody().ContainerId.Value)
+		require.NoError(t, cnrContract.checkPutCall(cnr, usr.PublicKeyBytes, req.GetVerifyHeader().GetRequestSignature().GetSign(), nil, &eaclTable, nil, nil, rawRequest))
 	})
+}
+
+func marshalRequest[B protoencoding.Message](reqBody B, reqMetaHeader *protosession.RequestMetaHeader, vHeader *protosession.RequestVerificationHeader) []byte {
+	var (
+		bLen = reqBody.MarshaledSize()
+		mLen = reqMetaHeader.MarshaledSize()
+		vLen = vHeader.MarshaledSize()
+	)
+
+	ln := protoencoding.CalculateRequestBodyFieldLength(bLen)
+	ln += protoencoding.CalculateRequestMetaHeaderFieldLength(mLen)
+	ln += protoencoding.CalculateRequestVerificationHeaderFieldLength(vLen)
+
+	buf := make([]byte, ln)
+
+	off := protoencoding.WriteRequestBodyMessage(buf, reqBody)
+	off += protoencoding.WriteRequestMetaHeaderMessage(buf[off:], reqMetaHeader)
+	protoencoding.WriteRequestVerificationHeaderMessage(buf[off:], vHeader)
+
+	return buf
 }
 
 func TestServer_SetExtendedACL_InvalidRequest(t *testing.T) {
