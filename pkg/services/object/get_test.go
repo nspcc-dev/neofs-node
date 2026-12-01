@@ -20,6 +20,7 @@ import (
 	aclv2 "github.com/nspcc-dev/neofs-node/pkg/services/object/acl/v2"
 	getsvc "github.com/nspcc-dev/neofs-node/pkg/services/object/get"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/util"
+	sdkclient "github.com/nspcc-dev/neofs-sdk-go/client"
 	"github.com/nspcc-dev/neofs-sdk-go/container/acl"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	cidtest "github.com/nspcc-dev/neofs-sdk-go/container/id/test"
@@ -28,10 +29,12 @@ import (
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
+	protonetmap "github.com/nspcc-dev/neofs-sdk-go/proto/netmap"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
 	iprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
 	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
 	"github.com/nspcc-dev/neofs-sdk-go/proto/status"
+	"github.com/nspcc-dev/neofs-sdk-go/user"
 	usertest "github.com/nspcc-dev/neofs-sdk-go/user/test"
 	"github.com/nspcc-dev/neofs-sdk-go/version"
 	"github.com/stretchr/testify/require"
@@ -228,6 +231,50 @@ func TestServer_Get_Local(t *testing.T) {
 		assertGetRequest(t, srv, mtrc, req, part, true)
 
 		handlerFSChain.ecRules = nil
+	})
+
+	t.Run("empty payload field", func(t *testing.T) {
+		obj := object.New(cnr, signer.ID)
+		obj.SetCreationEpoch(1)
+		obj.SetPayloadSize(0)
+		require.NoError(t, obj.SetVerificationFields(signer))
+
+		canonBin := obj.Marshal()
+		objBin := protowire.AppendTag(slices.Clone(canonBin), protoobject.FieldObjectPayload, protowire.BytesType)
+		objBin = protowire.AppendVarint(objBin, 0)
+
+		require.NoError(t, storage.Put(t.Context(), obj, objBin))
+
+		sdkCli := newSDKClient(t, srv)
+
+		check := func(t *testing.T) {
+			t.Run("raw", func(t *testing.T) {
+				assertGetOK(t, srv, mtrc, *obj, signer)
+			})
+			t.Run("sdk", func(t *testing.T) {
+				assertSDKGetEmptyOK(t, sdkCli, *obj, signer, false)
+			})
+			t.Run("sdk payload only", func(t *testing.T) {
+				assertSDKGetEmptyOK(t, sdkCli, *obj, signer, true)
+			})
+		}
+
+		t.Run("stored", check)
+
+		for _, tc := range []struct {
+			name      string
+			headerLen int
+		}{
+			{name: "cut before tag", headerLen: len(canonBin)},
+			{name: "cut inside tag", headerLen: len(canonBin) + 1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				handlers.mockObject = objBin
+				handlers.mockHeaderLen = tc.headerLen
+				t.Cleanup(func() { handlers.mockObject = nil })
+				check(t)
+			})
+		}
 	})
 }
 
@@ -430,6 +477,202 @@ func TestServer_Get_Remote(t *testing.T) {
 			require.True(t, slices.EqualFunc(resps, gotResps, func(resp *protoobject.GetResponse, gotResp *protoobject.GetResponse) bool {
 				return proto.Equal(resp, gotResp)
 			}))
+		})
+
+		t.Run("empty chunk fallback", func(t *testing.T) {
+			repNodes := make([]netmap.NodeInfo, 3)
+			for i := range repNodes {
+				repNodes[i].SetPublicKey([]byte("rep_ec_pub_" + strconv.Itoa(i)))
+				repNodes[i].SetNetworkEndpoints("localhost:" + strconv.Itoa(9290+i))
+			}
+
+			emptyObj := *object.New(cnr, signer.ID)
+			emptyObj.SetPayloadSize(0)
+			require.NoError(t, emptyObj.SetVerificationFields(signer))
+			objMsg := emptyObj.ProtoMessage()
+
+			initResp := &protoobject.GetResponse{
+				Body: &protoobject.GetResponse_Body{
+					ObjectPart: &protoobject.GetResponse_Body_Init_{
+						Init: &protoobject.GetResponse_Body_Init{
+							ObjectId:  objMsg.ObjectId,
+							Signature: objMsg.Signature,
+							Header:    objMsg.Header,
+						},
+					},
+				},
+				MetaHeader:   newBlankMetaHeader(),
+				VerifyHeader: newAnyVerificationHeader(),
+			}
+
+			var fallbackCalled bool
+			repConns := newMockConnections()
+			repConns.setConn(repNodes[0], emptyRemoteNode{})
+			repConns.setConn(repNodes[1], newFixedGetResponsesConn(t, []*protoobject.GetResponse{
+				initResp,
+				{
+					Body: &protoobject.GetResponse_Body{
+						ObjectPart: &protoobject.GetResponse_Body_Chunk{},
+					},
+				},
+			}))
+			repConns.setConn(repNodes[2], newCheckedGetResponsesConn(t, func(*protoobject.GetRequest) error {
+				fallbackCalled = true
+				return nil
+			}, []*protoobject.GetResponse{initResp}))
+
+			repFSChain := mockHandlerFSChain{
+				repRules:  []uint{uint(len(repNodes))},
+				nodeLists: [][]netmap.NodeInfo{repNodes},
+				localPub:  repNodes[0].PublicKey(),
+			}
+			repHandler := getsvc.New(&repFSChain,
+				getsvc.WithLocalStorageEngine(newSimpleStorage(t, fsChain)),
+				getsvc.WithClientConstructor(repConns),
+				getsvc.WithKeyStorage(keyStorage),
+			)
+			repSrv := New(getOnlyHandler{svc: repHandler}, fsChain, nil, nil, signer.ECDSAPrivateKey, &mtrc, aclChecker, reqInfoExt, nil, fixedFutureTimeProvider{}, zap.NewNop())
+
+			req := newUnsignedLocalGetRequest(version.Current(), emptyObj.Address())
+			req.MetaHeader.Ttl = 2
+			signGetRequest(t, req, signer)
+
+			gotResps := collectGetResponses(t, repSrv, req)
+			require.True(t, fallbackCalled)
+			require.Len(t, gotResps, 1)
+			require.True(t, proto.Equal(initResp, gotResps[0]))
+		})
+	})
+
+	t.Run("EC remote empty chunk", func(t *testing.T) {
+		newECServer := func(t *testing.T, dataParts, parityParts uint8, keyPrefix string, basePort int) (*Server, []netmap.NodeInfo, *mockConnections) {
+			t.Helper()
+
+			nodes := make([]netmap.NodeInfo, int(dataParts+parityParts))
+			for i := range nodes {
+				nodes[i].SetPublicKey([]byte(keyPrefix + strconv.Itoa(i)))
+				nodes[i].SetNetworkEndpoints("localhost:" + strconv.Itoa(basePort+i))
+			}
+
+			mockConns := newMockConnections()
+			localIdx := len(nodes) - 1
+			mockConns.setConn(nodes[localIdx], emptyRemoteNode{})
+
+			handlerFSChain := mockHandlerFSChain{
+				ecRules:   []iec.Rule{{DataPartNum: dataParts, ParityPartNum: parityParts}},
+				nodeLists: [][]netmap.NodeInfo{nodes},
+				localPub:  nodes[localIdx].PublicKey(),
+			}
+			handler := getsvc.New(&handlerFSChain,
+				getsvc.WithLocalStorageEngine(newSimpleStorage(t, fsChain)),
+				getsvc.WithClientConstructor(mockConns),
+				getsvc.WithKeyStorage(keyStorage),
+			)
+
+			var ecReqInfoExt mockReqInfoExtractor
+			var ecPolicy netmap.PlacementPolicy
+			ecPolicy.SetECRules([]netmap.ECRule{netmap.NewECRule(uint32(dataParts), uint32(parityParts))})
+			ecReqInfoExt.getRequestInfo.Container.SetPlacementPolicy(ecPolicy)
+
+			srv := New(getOnlyHandler{svc: handler}, fsChain, nil, nil, signer.ECDSAPrivateKey, &mtrc, aclChecker, ecReqInfoExt, nil, fixedFutureTimeProvider{}, zap.NewNop())
+			return srv, nodes, mockConns
+		}
+
+		t.Run("first part", func(t *testing.T) {
+			srv, nodes, mockConns := newECServer(t, 1, 1, "ec_pub_", 9190)
+
+			emptyObj := *object.New(cnr, signer.ID)
+			emptyObj.SetPayloadSize(0)
+			require.NoError(t, emptyObj.SetVerificationFields(signer))
+
+			part, err := iec.FormObjectForECPart(signer, emptyObj, nil, iec.PartInfo{RuleIndex: 0, Index: 0})
+			require.NoError(t, err)
+			partMsg := part.ProtoMessage()
+
+			mockConns.setConn(nodes[0], newFixedGetResponsesConn(t, []*protoobject.GetResponse{
+				{
+					Body: &protoobject.GetResponse_Body{
+						ObjectPart: &protoobject.GetResponse_Body_Init_{
+							Init: &protoobject.GetResponse_Body_Init{
+								ObjectId:  partMsg.ObjectId,
+								Signature: partMsg.Signature,
+								Header:    partMsg.Header,
+							},
+						},
+					},
+					MetaHeader:   newBlankMetaHeader(),
+					VerifyHeader: newAnyVerificationHeader(),
+				},
+				{
+					Body: &protoobject.GetResponse_Body{
+						ObjectPart: &protoobject.GetResponse_Body_Chunk{},
+					},
+				},
+			}))
+
+			req := newUnsignedLocalGetRequest(version.Current(), emptyObj.Address())
+			req.MetaHeader.Ttl = 2
+			signGetRequest(t, req, signer)
+
+			resps := collectGetResponses(t, srv, req)
+			require.Len(t, resps, 2)
+			require.NotNil(t, resps[0].GetBody().GetInit())
+			require.Nil(t, resps[1].Body)
+			require.NotZero(t, resps[1].GetMetaHeader().GetStatus().GetCode())
+			require.Contains(t, resps[1].GetMetaHeader().GetStatus().GetMessage(), "empty data chunk")
+		})
+
+		t.Run("range part", func(t *testing.T) {
+			srv, nodes, mockConns := newECServer(t, 2, 1, "ec_rng_pub_", 9390)
+
+			ecObj := *object.New(cnr, signer.ID)
+			ecObj.SetPayload([]byte("part0part1"))
+			ecObj.SetPayloadSize(uint64(len(ecObj.Payload())))
+			require.NoError(t, ecObj.SetVerificationFields(signer))
+
+			part0, err := iec.FormObjectForECPart(signer, ecObj, []byte("part0"), iec.PartInfo{RuleIndex: 0, Index: 0})
+			require.NoError(t, err)
+			part0Msg := part0.ProtoMessage()
+
+			mockConns.setConn(nodes[0], newFixedGetResponsesConn(t, []*protoobject.GetResponse{
+				{
+					Body: &protoobject.GetResponse_Body{
+						ObjectPart: &protoobject.GetResponse_Body_Init_{
+							Init: &protoobject.GetResponse_Body_Init{
+								ObjectId:  part0Msg.ObjectId,
+								Signature: part0Msg.Signature,
+								Header:    part0Msg.Header,
+							},
+						},
+					},
+					MetaHeader:   newBlankMetaHeader(),
+					VerifyHeader: newAnyVerificationHeader(),
+				},
+				{
+					Body: &protoobject.GetResponse_Body{
+						ObjectPart: &protoobject.GetResponse_Body_Chunk{Chunk: part0.Payload()},
+					},
+				},
+			}))
+			mockConns.setConn(nodes[1], newFixedGetResponsesConn(t, []*protoobject.GetResponse{
+				{
+					Body: &protoobject.GetResponse_Body{
+						ObjectPart: &protoobject.GetResponse_Body_Chunk{},
+					},
+				},
+			}))
+
+			req := newUnsignedLocalGetRequest(version.Current(), ecObj.Address())
+			req.MetaHeader.Ttl = 2
+			signGetRequest(t, req, signer)
+
+			resps := collectGetResponses(t, srv, req)
+			require.Len(t, resps, 3)
+			require.NotNil(t, resps[0].GetBody().GetInit())
+			require.Equal(t, part0.Payload(), resps[1].GetBody().GetChunk())
+			require.Nil(t, resps[2].Body)
+			require.NotZero(t, resps[2].GetMetaHeader().GetStatus().GetCode())
+			require.Contains(t, resps[2].GetMetaHeader().GetStatus().GetMessage(), "empty data chunk")
 		})
 	})
 }
@@ -659,6 +902,81 @@ func callGet(t *testing.T, srv *Server, req *protoobject.GetRequest) (grpc.Serve
 	require.NoError(t, err) // lib misuse, not a request error
 
 	return protoobject.NewObjectServiceClient(c).Get(context.Background(), req)
+}
+
+type stubNetmapServer struct {
+	protonetmap.UnimplementedNetmapServiceServer
+}
+
+func (stubNetmapServer) LocalNodeInfo(context.Context, *protonetmap.LocalNodeInfoRequest) (*protonetmap.LocalNodeInfoResponse, error) {
+	var ni netmap.NodeInfo
+	ni.SetPublicKey(make([]byte, 33))
+	ni.SetNetworkEndpoints("localhost:8080")
+	return &protonetmap.LocalNodeInfoResponse{
+		Body: &protonetmap.LocalNodeInfoResponse_Body{
+			Version:  version.Current().ProtoMessage(),
+			NodeInfo: ni.ProtoMessage(),
+		},
+	}, nil
+}
+
+func (stubNetmapServer) NetworkInfo(context.Context, *protonetmap.NetworkInfoRequest) (*protonetmap.NetworkInfoResponse, error) {
+	var ni netmap.NetworkInfo
+	ni.SetMagicNumber(magicNumber)
+	ni.SetMaxObjectSize(1)
+	return &protonetmap.NetworkInfoResponse{
+		Body: &protonetmap.NetworkInfoResponse_Body{
+			NetworkInfo: ni.ProtoMessage(),
+		},
+	}, nil
+}
+
+func newSDKClient(t testing.TB, srv *Server) *sdkclient.Client {
+	t.Helper()
+
+	lis := bufconn.Listen(32 << 10)
+	grpcSrv := grpc.NewServer(
+		grpc.ForceServerCodecV2(iprotobuf.BufferedCodec{}),
+	)
+	t.Cleanup(grpcSrv.Stop)
+
+	protoobject.RegisterObjectServiceServer(grpcSrv, srv)
+	protonetmap.RegisterNetmapServiceServer(grpcSrv, stubNetmapServer{})
+
+	go func() { _ = grpcSrv.Serve(lis) }()
+
+	conn, err := grpc.NewClient("passthrough:///bufnet",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	c, err := sdkclient.NewGRPC(t.Context(), conn, nil, 0)
+	require.NoError(t, err)
+
+	return c
+}
+
+func assertSDKGetEmptyOK(t testing.TB, c *sdkclient.Client, obj object.Object, signer user.Signer, payloadOnly bool) {
+	t.Helper()
+
+	var prm sdkclient.PrmObjectGet
+	prm.MarkLocal()
+	if payloadOnly {
+		prm.MarkPayloadOnly()
+	}
+
+	hdr, rdr, err := c.ObjectGetInit(t.Context(), obj.GetContainerID(), obj.GetID(), signer, prm)
+	require.NoError(t, err)
+	if !payloadOnly {
+		require.Equal(t, *obj.CutPayload(), hdr)
+	}
+
+	pld, err := io.ReadAll(rdr)
+	require.NoError(t, err)
+	require.Empty(t, pld)
+	require.NoError(t, rdr.Close())
 }
 
 func assertGetOK(t *testing.T, srv *Server, mtrc *metricsCollector, obj object.Object, signer neofscrypto.Signer) {
