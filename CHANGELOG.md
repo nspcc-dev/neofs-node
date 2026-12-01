@@ -44,6 +44,7 @@ Changelog for NeoFS Node
 - Tombstones, locks and links are sent to all container nodes in one round, not to the nodes the policy requires first and the rest afterwards (#4323)
 
 ### Removed
+- CLI `--xhdr` (`-x`) flag (#4386)
 
 ### Updated
 - `github.com/nspcc-dev/neofs-sdk-go` module to `v1.0.0-rc.24.0.20261123152608-5ba5c155d49a` (#4267, #4302, #4341, #4367)

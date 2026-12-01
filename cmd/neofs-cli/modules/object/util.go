@@ -51,7 +51,6 @@ const (
 
 type RPCParameters interface {
 	WithBearerToken(bearer.Token)
-	WithXHeaders(...string)
 }
 
 func parseExpirationTime(cmd *cobra.Command) (time.Time, error) {
@@ -95,26 +94,8 @@ func Prepare(cmd *cobra.Command, prms ...RPCParameters) error {
 		if v, ok := prms[i].(interface{ MarkLocal() }); ok && ttl < 2 {
 			v.MarkLocal()
 		}
-		prms[i].WithXHeaders(ParseXHeaders(cmd)...)
 	}
 	return nil
-}
-
-// ParseXHeaders parses comma-separated 'key=value' pairs from '--xhdr' flags.
-func ParseXHeaders(cmd *cobra.Command) []string {
-	xHeaders, _ := cmd.Flags().GetStringSlice(commonflags.XHeadersKey)
-	xs := make([]string, 0, 2*len(xHeaders))
-
-	for i := range xHeaders {
-		k, v, found := strings.Cut(xHeaders[i], "=")
-		if !found {
-			panic(fmt.Errorf("invalid X-Header format: %s", xHeaders[i]))
-		}
-
-		xs = append(xs, k, v)
-	}
-
-	return xs
 }
 
 func readObjectAddress(cmd *cobra.Command, cnr *cid.ID, obj *oid.ID) (oid.Address, error) {
