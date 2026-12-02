@@ -87,14 +87,13 @@ func (s server) LocalNodeInfo(ctx context.Context, req *protonetmap.LocalNodeInf
 		return s.makeStatusNodeInfoResponse(err, req)
 	}
 
-	var err error
-	if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
-		err = icrypto.VerifyRequestSignature(ctx, req, s.magicNumber, protonetmap.NetmapService_LocalNodeInfo_FullMethodName, nil)
-	} else {
-		err = icrypto.VerifyRequestSignatures(req)
-	}
-	if err != nil {
-		return s.makeStatusNodeInfoResponse(err, req)
+	// API 2.29+ (with the new signatures scheme) does not require
+	// this request to be signed
+	if !util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+		err := icrypto.VerifyRequestSignatures(req)
+		if err != nil {
+			return s.makeStatusNodeInfoResponse(err, req)
+		}
 	}
 
 	n, err := s.contract.LocalNodeInfo()
@@ -131,14 +130,13 @@ func (s *server) NetworkInfo(ctx context.Context, req *protonetmap.NetworkInfoRe
 		return s.makeStatusNetInfoResponse(err, req)
 	}
 
-	var err error
-	if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
-		err = icrypto.VerifyRequestSignature(ctx, req, s.magicNumber, protonetmap.NetmapService_NetworkInfo_FullMethodName, nil)
-	} else {
-		err = icrypto.VerifyRequestSignatures(req)
-	}
-	if err != nil {
-		return s.makeStatusNetInfoResponse(err, req)
+	// API 2.29+ (with the new signatures scheme) does not require
+	// this request to be signed
+	if !util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+		err := icrypto.VerifyRequestSignatures(req)
+		if err != nil {
+			return s.makeStatusNetInfoResponse(err, req)
+		}
 	}
 
 	n, err := s.contract.GetNetworkInfo()
@@ -173,14 +171,13 @@ func (s *server) NetmapSnapshot(ctx context.Context, req *protonetmap.NetmapSnap
 		return s.makeStatusNetmapResponse(err, req)
 	}
 
-	var err error
-	if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
-		err = icrypto.VerifyRequestSignature(ctx, req, s.magicNumber, protonetmap.NetmapService_NetmapSnapshot_FullMethodName, nil)
-	} else {
-		err = icrypto.VerifyRequestSignatures(req)
-	}
-	if err != nil {
-		return s.makeStatusNetmapResponse(err, req)
+	// API 2.29+ (with the new signatures scheme) does not require
+	// this request to be signed
+	if !util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+		err := icrypto.VerifyRequestSignatures(req)
+		if err != nil {
+			return s.makeStatusNetmapResponse(err, req)
+		}
 	}
 
 	n, err := s.contract.GetNetworkMap()

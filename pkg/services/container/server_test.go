@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -129,6 +131,7 @@ type testFSChain struct {
 	testNodeState
 	getErr   error
 	cnrs     map[cid.ID]container.Container
+	eacls    map[cid.ID]eacl.Table
 	nnsUsers map[string]neoutil.Uint160
 
 	contractCalled contractPutCall
@@ -198,15 +201,19 @@ func (x *testFSChain) Get(id cid.ID) (container.Container, error) {
 }
 
 func (x *testFSChain) List(user.ID) ([]cid.ID, error) {
-	return nil, errors.New("unimplemented")
+	return slices.Collect(maps.Keys(x.cnrs)), nil
 }
 
 func (x *testFSChain) PutEACL(context.Context, eacl.Table, []byte, []byte, []byte, []byte) error {
 	return nil
 }
 
-func (x *testFSChain) GetEACL(cid.ID) (eacl.Table, error) {
-	return eacl.Table{}, errors.New("unimplemented")
+func (x *testFSChain) GetEACL(id cid.ID) (eacl.Table, error) {
+	table, ok := x.eacls[id]
+	if !ok {
+		return eacl.Table{}, apistatus.ErrContainerNotFound
+	}
+	return table, nil
 }
 
 func (x *testFSChain) Delete(context.Context, cid.ID, []byte, []byte, []byte, []byte) error {
@@ -693,7 +700,6 @@ func TestServer_SetExtendedACL_InvalidRequest(t *testing.T) {
 	var nmContract unimplementedNetmapContract
 	var timeProvider testTimeProvider
 
-	// fsChain is used for response, other components must not be accessed for invalid request
 	svc := containerSvc.New(&usr.ECDSAPrivateKey, state, fsChain, cnrContract, nmContract, timeProvider)
 
 	t.Run("eACL without container ID", func(t *testing.T) {
@@ -723,6 +729,94 @@ func TestServer_SetExtendedACL_InvalidRequest(t *testing.T) {
 				Status: &protostatus.Status{
 					Code:    1024,
 					Message: "missing container ID in eACL table",
+				},
+			},
+		}))
+	})
+}
+
+func TestServerRequestsWithoutSignature(t *testing.T) {
+	ctx := t.Context()
+	usr := usertest.User()
+	const currentEpoch = 10
+
+	state := &testNodeState{
+		epoch: currentEpoch,
+	}
+	var fsChain unimplementedFSChain
+	var cnrContract = new(testFSChain)
+	var nmContract unimplementedNetmapContract
+	var timeProvider testTimeProvider
+
+	svc := containerSvc.New(&usr.ECDSAPrivateKey, state, fsChain, cnrContract, nmContract, timeProvider)
+
+	t.Run("Get", func(t *testing.T) {
+		req := &protocontainer.GetRequest{
+			Body: &protocontainer.GetRequest_Body{
+				ContainerId: cidtest.ID().ProtoMessage(),
+			},
+			MetaHeader: &protosession.RequestMetaHeader{
+				ValidUntilTime: uint64(time.Now().Add(time.Minute).Unix()),
+				Version:        version.Current().ProtoMessage(),
+			},
+			VerifyHeader: nil, // no signatures at all
+		}
+
+		resp, err := svc.Get(ctx, req)
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+
+		require.True(t, proto.Equal(resp, &protocontainer.GetResponse{
+			MetaHeader: &protosession.ResponseMetaHeader{
+				Status: &protostatus.Status{
+					Code:    3072,
+					Message: "container not found",
+				},
+			},
+		}))
+	})
+	t.Run("List", func(t *testing.T) {
+		req := &protocontainer.ListRequest{
+			Body: &protocontainer.ListRequest_Body{
+				OwnerId: usertest.ID().ProtoMessage(),
+			},
+			MetaHeader: &protosession.RequestMetaHeader{
+				ValidUntilTime: uint64(time.Now().Add(time.Minute).Unix()),
+				Version:        version.Current().ProtoMessage(),
+			},
+			VerifyHeader: nil, // no signatures at all
+		}
+
+		resp, err := svc.List(ctx, req)
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+
+		require.True(t, proto.Equal(resp, &protocontainer.ListResponse{
+			// empty list response as OK
+			MetaHeader: &protosession.ResponseMetaHeader{},
+		}))
+	})
+	t.Run("GetExtendedACL", func(t *testing.T) {
+		req := &protocontainer.GetExtendedACLRequest{
+			Body: &protocontainer.GetExtendedACLRequest_Body{
+				ContainerId: cidtest.ID().ProtoMessage(),
+			},
+			MetaHeader: &protosession.RequestMetaHeader{
+				ValidUntilTime: uint64(time.Now().Add(time.Minute).Unix()),
+				Version:        version.Current().ProtoMessage(),
+			},
+			VerifyHeader: nil, // no signatures at all
+		}
+
+		resp, err := svc.GetExtendedACL(ctx, req)
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+
+		require.True(t, proto.Equal(resp, &protocontainer.GetExtendedACLResponse{
+			MetaHeader: &protosession.ResponseMetaHeader{
+				Status: &protostatus.Status{
+					Code:    3072,
+					Message: "container not found",
 				},
 			},
 		}))
