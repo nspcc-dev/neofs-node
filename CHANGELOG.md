@@ -41,6 +41,7 @@ Changelog for NeoFS Node
 - Distributed placement lost typed errors when no replica was stored (#4389)
 - GET on zero-byte objects could emit an empty data chunk, failing SDK clients, split-object assembly, and S3 multipart uploads (#4381)
 - Object writing not following shard no_sync option in FSTree streaming API (#4392)
+- CLI commands in `neofs-cli`, `neofs-adm`, and `neofs-lancet` accepted empty values (`--flag ""`) for required and one-of-required slice/array flags instead of failing before execution (#2879)
 
 ### Changed
 - Reduced allocations in eACL header lookups and eliminated redundant protobuf encoding and decoding in GET eACL rechecks (#4341)
