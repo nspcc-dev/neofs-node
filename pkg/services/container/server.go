@@ -582,14 +582,13 @@ func (s *Server) Get(ctx context.Context, req *protocontainer.GetRequest) (*prot
 		return s.makeFailedGetResponse(err, req)
 	}
 
-	var err error
-	if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
-		err = icrypto.VerifyRequestSignature(ctx, req, s.net.ChainMagicNumber(), protocontainer.ContainerService_Get_FullMethodName, s.historicN3ScriptRunner)
-	} else {
-		err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.historicN3ScriptRunner)
-	}
-	if err != nil {
-		return s.makeFailedGetResponse(err, req)
+	// API 2.29+ (with the new signatures scheme) does not require
+	// this request to be signed
+	if !util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+		err := icrypto.VerifyRequestSignaturesN3(ctx, req, s.historicN3ScriptRunner)
+		if err != nil {
+			return s.makeFailedGetResponse(err, req)
+		}
 	}
 
 	mID := req.GetBody().GetContainerId()
@@ -635,14 +634,13 @@ func (s *Server) List(ctx context.Context, req *protocontainer.ListRequest) (*pr
 		return s.makeFailedListResponse(err, req)
 	}
 
-	var err error
-	if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
-		err = icrypto.VerifyRequestSignature(ctx, req, s.net.ChainMagicNumber(), protocontainer.ContainerService_List_FullMethodName, s.historicN3ScriptRunner)
-	} else {
-		err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.historicN3ScriptRunner)
-	}
-	if err != nil {
-		return s.makeFailedListResponse(err, req)
+	// API 2.29+ (with the new signatures scheme) does not require
+	// this request to be signed
+	if !util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+		err := icrypto.VerifyRequestSignaturesN3(ctx, req, s.historicN3ScriptRunner)
+		if err != nil {
+			return s.makeFailedListResponse(err, req)
+		}
 	}
 
 	mID := req.GetBody().GetOwnerId()
@@ -797,14 +795,13 @@ func (s *Server) GetExtendedACL(ctx context.Context, req *protocontainer.GetExte
 		return s.makeFailedGetEACLResponse(err, req)
 	}
 
-	var err error
-	if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
-		err = icrypto.VerifyRequestSignature(ctx, req, s.net.ChainMagicNumber(), protocontainer.ContainerService_GetExtendedACL_FullMethodName, s.historicN3ScriptRunner)
-	} else {
-		err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.historicN3ScriptRunner)
-	}
-	if err != nil {
-		return s.makeFailedGetEACLResponse(err, req)
+	// API 2.29+ (with the new signatures scheme) does not require
+	// this request to be signed
+	if !util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+		err := icrypto.VerifyRequestSignaturesN3(ctx, req, s.historicN3ScriptRunner)
+		if err != nil {
+			return s.makeFailedGetEACLResponse(err, req)
+		}
 	}
 
 	mID := req.GetBody().GetContainerId()

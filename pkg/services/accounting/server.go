@@ -78,14 +78,13 @@ func (s *server) Balance(ctx context.Context, req *protoaccounting.BalanceReques
 		return s.makeFailedBalanceResponse(err, req)
 	}
 
-	var err error
-	if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
-		err = icrypto.VerifyRequestSignature(ctx, req, s.magicNumber, protoaccounting.AccountingService_Balance_FullMethodName, nil)
-	} else {
-		err = icrypto.VerifyRequestSignatures(req)
-	}
-	if err != nil {
-		return s.makeFailedBalanceResponse(err, req)
+	// API 2.29+ (with the new signatures scheme) does not require
+	// this request to be signed
+	if !util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+		err := icrypto.VerifyRequestSignatures(req)
+		if err != nil {
+			return s.makeFailedBalanceResponse(err, req)
+		}
 	}
 
 	mUsr := req.GetBody().GetOwnerId()
