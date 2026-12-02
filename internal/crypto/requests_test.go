@@ -18,6 +18,7 @@ import (
 	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
 	neofscryptotest "github.com/nspcc-dev/neofs-sdk-go/crypto/test"
 	protoacl "github.com/nspcc-dev/neofs-sdk-go/proto/acl"
+	protoencoding "github.com/nspcc-dev/neofs-sdk-go/proto/encoding"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
 	"github.com/nspcc-dev/neofs-sdk-go/proto/refs"
 	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
@@ -54,6 +55,131 @@ func TestVerifyRequestSignaturesWithContext(t *testing.T) {
 	req.MetaHeader.Ttl = 0
 	err = icrypto.VerifyRequestSignaturesWithContext(ctx, req)
 	assertInvalidRequestSignatureError(t, err, "missing verification header")
+}
+
+func TestVerifyStreamRequestSignature(t *testing.T) {
+	const (
+		magic  = 98765
+		method = protoobject.ObjectService_Put_FullMethodName
+	)
+	signer := neofscryptotest.Signer()
+
+	newSignedChunk := func(payload []byte) *protoobject.PutRequest {
+		req := &protoobject.PutRequest{
+			Body: &protoobject.PutRequest_Body{
+				ObjectPart: &protoobject.PutRequest_Body_PayloadChunk{
+					PayloadChunk: &protoobject.PutRequest_Body_ChunkData{
+						SequenceNumber: 0,
+						StreamId:       42,
+						Payload:        payload,
+					},
+				},
+			},
+		}
+		rawReq, sz := protoencoding.EncodeRequest(nil, req.GetBody(), req.GetMetaHeader())
+		sig, err := neofscrypto.SignRequestData(signer, magic, method, rawReq[:sz])
+		require.NoError(t, err)
+		req.VerifyHeader = &protosession.RequestVerificationHeader{
+			RequestSignature: &refs.Signature{
+				Key:    neofscrypto.PublicKeyBytes(signer.Public()),
+				Sign:   sig,
+				Scheme: refs.SignatureScheme(signer.Scheme()),
+			},
+		}
+		return req
+	}
+
+	streamMeta := &protosession.RequestMetaHeader{Ttl: 2}
+
+	t.Run("valid signature without meta header", func(t *testing.T) {
+		req := newSignedChunk([]byte{1, 2, 3})
+		require.NoError(t, icrypto.VerifyStreamRequestSignature(t.Context(), req, streamMeta, magic, method, nil))
+	})
+
+	t.Run("tampered payload", func(t *testing.T) {
+		req := newSignedChunk([]byte{1, 2, 3})
+		req.Body.GetPayloadChunk().Payload[0] ^= 0xff
+		err := icrypto.VerifyStreamRequestSignature(t.Context(), req, streamMeta, magic, method, nil)
+		assertInvalidRequestSignatureError(t, err, "signature mismatch")
+	})
+
+	t.Run("wrong magic", func(t *testing.T) {
+		req := newSignedChunk([]byte{1, 2, 3})
+		err := icrypto.VerifyStreamRequestSignature(t.Context(), req, streamMeta, magic+1, method, nil)
+		assertInvalidRequestSignatureError(t, err, "signature mismatch")
+	})
+
+	t.Run("wrong method", func(t *testing.T) {
+		req := newSignedChunk([]byte{1, 2, 3})
+		err := icrypto.VerifyStreamRequestSignature(t.Context(), req, streamMeta, magic, protoobject.ObjectService_Get_FullMethodName, nil)
+		assertInvalidRequestSignatureError(t, err, "signature mismatch")
+	})
+
+	t.Run("missing verification header", func(t *testing.T) {
+		req := newSignedChunk([]byte{1, 2, 3})
+		req.VerifyHeader = nil
+		err := icrypto.VerifyStreamRequestSignature(t.Context(), req, streamMeta, magic, method, nil)
+		assertInvalidRequestSignatureError(t, err, "missing verification header")
+	})
+
+	t.Run("missing request signature", func(t *testing.T) {
+		req := newSignedChunk([]byte{1, 2, 3})
+		req.VerifyHeader.RequestSignature = nil
+		err := icrypto.VerifyStreamRequestSignature(t.Context(), req, streamMeta, magic, method, nil)
+		assertInvalidRequestSignatureError(t, err, "missing request's signature")
+	})
+
+	t.Run("trusted peer TTL=1 skips signature", func(t *testing.T) {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), cryptorand.Reader)
+		require.NoError(t, err)
+		cert := &x509.Certificate{SerialNumber: big.NewInt(1)}
+		der, err := x509.CreateCertificate(cryptorand.Reader, cert, cert, &key.PublicKey, key)
+		require.NoError(t, err)
+		cert, err = x509.ParseCertificate(der)
+		require.NoError(t, err)
+		info, err := peerauth.NewAuthInfo(credentials.TLSInfo{State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}})
+		require.NoError(t, err)
+		ctx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: info})
+
+		req := &protoobject.PutRequest{
+			Body: &protoobject.PutRequest_Body{
+				ObjectPart: &protoobject.PutRequest_Body_PayloadChunk{
+					PayloadChunk: &protoobject.PutRequest_Body_ChunkData{
+						SequenceNumber: 0,
+						StreamId:       42,
+						Payload:        []byte{1, 2, 3},
+					},
+				},
+			},
+		}
+
+		require.NoError(t, icrypto.VerifyStreamRequestSignature(ctx, req, &protosession.RequestMetaHeader{Ttl: 1}, magic, method, nil))
+
+		err = icrypto.VerifyStreamRequestSignature(ctx, req, &protosession.RequestMetaHeader{Ttl: 2}, magic, method, nil)
+		assertInvalidRequestSignatureError(t, err, "missing verification header")
+	})
+
+	t.Run("N3 scheme without meta header", func(t *testing.T) {
+		req := &protoobject.PutRequest{
+			Body: &protoobject.PutRequest_Body{
+				ObjectPart: &protoobject.PutRequest_Body_PayloadChunk{
+					PayloadChunk: &protoobject.PutRequest_Body_ChunkData{
+						SequenceNumber: 0,
+						StreamId:       42,
+						Payload:        []byte{1, 2, 3},
+					},
+				},
+			},
+			VerifyHeader: &protosession.RequestVerificationHeader{
+				RequestSignature: &refs.Signature{
+					Key:    pushTrueVerifScript,
+					Sign:   nil,
+					Scheme: refs.SignatureScheme_N3,
+				},
+			},
+		}
+		require.NoError(t, icrypto.VerifyStreamRequestSignature(t.Context(), req, streamMeta, magic, method, alwaysHaltTrueRunner{}))
+	})
 }
 
 func TestVerifyRequestSignatures(t *testing.T) {

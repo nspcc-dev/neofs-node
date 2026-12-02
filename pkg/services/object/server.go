@@ -489,8 +489,11 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 		return err
 	}
 
-	var req, reqFirst *protoobject.PutRequest
-	var resp *protoobject.PutResponse
+	var (
+		req, reqFirst *protoobject.PutRequest
+		resp          *protoobject.PutResponse
+		firstMessage  = true
+	)
 
 	ps := newIntermediatePutStream(s.signer, stream, ctx, s.log)
 	for {
@@ -505,6 +508,8 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 
 		if reqFirst == nil {
 			reqFirst = req
+		} else {
+			firstMessage = false
 		}
 
 		//nolint:staticcheck // we must still support it yet
@@ -514,19 +519,27 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 			s.metrics.AddPutPayload(len(c))
 		}
 
-		if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
-			err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
-			return err
-		}
-		if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
-			err = s.sendStatusPutResponse(gStream, err, reqFirst)
-			return err
-		}
-
-		if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
-			err = icrypto.VerifyRequestSignature(ctx, req, magicNumber, protoobject.ObjectService_Put_FullMethodName, s.fsChain)
+		if !firstMessage && util.NewSignatureSchemeRequest(reqFirst.MetaHeader) {
+			if req.MetaHeader != nil {
+				err = s.sendStatusPutResponse(gStream, newBadRequestError("meta header must be empty for chunk messages"), reqFirst)
+				return err
+			}
+			err = icrypto.VerifyStreamRequestSignature(ctx, req, reqFirst.MetaHeader, magicNumber, protoobject.ObjectService_Put_FullMethodName, s.fsChain)
 		} else {
-			err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.fsChain)
+			if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
+				err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
+				return err
+			}
+			if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
+				err = s.sendStatusPutResponse(gStream, err, reqFirst)
+				return err
+			}
+
+			if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+				err = icrypto.VerifyRequestSignature(ctx, req, magicNumber, protoobject.ObjectService_Put_FullMethodName, s.fsChain)
+			} else {
+				err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.fsChain)
+			}
 		}
 		if err != nil {
 			err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
@@ -549,6 +562,10 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 			err = s.sendStatusPutResponse(gStream, fmt.Errorf("invalid object put stream part type %T", v), reqFirst) // assign for defer
 			return err
 		case *protoobject.PutRequest_Body_Init_:
+			if !firstMessage && util.NewSignatureSchemeRequest(reqFirst.MetaHeader) {
+				err = newBadRequestError(invalidRequestBodyMessage + ": unexpected init message") // defer
+				return s.sendStatusPutResponse(gStream, err, reqFirst)
+			}
 			if v.Init == nil {
 				err = newBadRequestError(invalidRequestBodyMessage + ": missing init field") // defer
 				return s.sendStatusPutResponse(gStream, err, reqFirst)
