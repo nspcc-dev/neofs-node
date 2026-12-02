@@ -42,6 +42,7 @@ Changelog for NeoFS Node
 - GET on zero-byte objects could emit an empty data chunk, failing SDK clients, split-object assembly, and S3 multipart uploads (#4381)
 - Object writing not following shard no_sync option in FSTree streaming API (#4392)
 - Shard evacuation failed if an object or its container was deleted while the shard was read-only (#4398)
+- CLI and ADM commands accepted mutually exclusive flags together, ignoring one of them or panicking (#4395)
 
 ### Changed
 - Reduced allocations in eACL header lookups and eliminated redundant protobuf encoding and decoding in GET eACL rechecks (#4341)
