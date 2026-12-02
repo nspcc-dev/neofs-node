@@ -406,6 +406,7 @@ func init() {
 	dumpContainersCmd.Flags().String(containerDumpFlag, "", "File where to save dumped containers")
 	dumpContainersCmd.Flags().String(containerContractFlag, "", "Container contract hash (for networks without NNS)")
 	dumpContainersCmd.Flags().StringSlice(containerIDsFlag, nil, "Containers to dump")
+	_ = dumpContainersCmd.MarkFlagRequired(containerIDsFlag)
 
 	RootCmd.AddCommand(renewDomainCmd)
 	renewDomainCmd.Flags().String(alphabetWalletsFlag, "", "Path to alphabet wallets dir")
@@ -418,6 +419,7 @@ func init() {
 	restoreContainersCmd.Flags().StringP(endpointFlag, "r", "", "N3 RPC node endpoint")
 	restoreContainersCmd.Flags().String(containerDumpFlag, "", "File to restore containers from")
 	restoreContainersCmd.Flags().StringSlice(containerIDsFlag, nil, "Containers to restore")
+	_ = restoreContainersCmd.MarkFlagRequired(containerIDsFlag)
 
 	RootCmd.AddCommand(listContainersCmd)
 	listContainersCmd.Flags().StringP(endpointFlag, "r", "", "N3 RPC node endpoint")
