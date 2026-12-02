@@ -99,6 +99,7 @@ func initControlSetShardModeCmd() {
 	flags.Bool(shardClearErrorsFlag, false, "Set shard error count to 0")
 
 	setShardModeCmd.MarkFlagsOneRequired(shardIDFlag, shardAllFlag)
+	setShardModeCmd.MarkFlagsMutuallyExclusive(shardIDFlag, shardAllFlag)
 }
 
 func setShardMode(cmd *cobra.Command, _ []string) error {

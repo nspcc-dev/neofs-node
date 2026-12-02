@@ -68,4 +68,5 @@ func initControlEvacuateShardCmd() {
 	flags.Bool(dumpIgnoreErrorsFlag, false, "Skip invalid/unreadable objects")
 
 	evacuateShardCmd.MarkFlagsOneRequired(shardIDFlag, shardAllFlag)
+	evacuateShardCmd.MarkFlagsMutuallyExclusive(shardIDFlag, shardAllFlag)
 }
