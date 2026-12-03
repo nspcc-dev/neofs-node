@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	inetmap "github.com/nspcc-dev/neofs-node/internal/netmap"
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"go.uber.org/zap"
 )
 
@@ -50,6 +51,7 @@ func (exec *execCtx) executeOnContainer() {
 
 	exec.status = statusUndefined
 	mProcessedNodes := make(map[string]struct{})
+	var maintenanceErr error
 	var j, jLim uint
 	primary := true
 
@@ -98,6 +100,8 @@ func (exec *execCtx) executeOnContainer() {
 				if exec.responseStarted || !errors.Is(exec.err, errNoLinkNoLastPart) {
 					return
 				}
+			} else if errors.Is(exec.err, apistatus.ErrNodeUnderMaintenance) {
+				maintenanceErr = exec.err
 			}
 		}
 
@@ -112,5 +116,13 @@ func (exec *execCtx) executeOnContainer() {
 	// One scenario is when the container nodes have changed, the local node is no
 	// longer in it, and the object hasn't migrated yet. To cover such cases, lookup
 	// local storage as a last-ditch effort to find the object.
-	execLocal()
+	if execLocal() || maintenanceErr == nil || exec.responseStarted {
+		return
+	}
+
+	// No definite answer, and a node under maintenance may have the object.
+	if exec.status == statusUndefined || exec.status == statusNotFound {
+		exec.status = statusAPIResponse
+		exec.err = maintenanceErr
+	}
 }

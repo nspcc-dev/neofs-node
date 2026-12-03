@@ -37,6 +37,7 @@ import (
 	deletesvc "github.com/nspcc-dev/neofs-node/pkg/services/object/delete"
 	getsvc "github.com/nspcc-dev/neofs-node/pkg/services/object/get"
 	putsvc "github.com/nspcc-dev/neofs-node/pkg/services/object/put"
+	"github.com/nspcc-dev/neofs-node/pkg/services/object/util"
 	"github.com/nspcc-dev/neofs-sdk-go/bearer"
 	"github.com/nspcc-dev/neofs-sdk-go/client"
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
@@ -1130,4 +1131,30 @@ type mockGRPCConn struct {
 
 func (x *mockGRPCConn) ForAnyGRPCConn(ctx context.Context, f func(context.Context, *grpc.ClientConn) error) error {
 	return f(ctx, x.conn)
+}
+
+func newREPContainerServer(t *testing.T, key ecdsa.PrivateKey, handlers func(*getsvc.Service) Handlers) (*Server, []netmap.NodeInfo, *mockConnections) {
+	t.Helper()
+
+	nodes := make([]netmap.NodeInfo, 3)
+	for i := range nodes {
+		nodes[i].SetPublicKey(fmt.Appendf(nil, "rep_pub_%d", i))
+		nodes[i].SetNetworkEndpoints(fmt.Sprintf("localhost:%d", 9290+i))
+	}
+
+	var fsChain nopFSChain
+	conns := newMockConnections()
+	handlerFSChain := mockHandlerFSChain{
+		repRules:  []uint{uint(len(nodes))},
+		nodeLists: [][]netmap.NodeInfo{nodes},
+		localPub:  nodes[0].PublicKey(),
+	}
+	svc := getsvc.New(&handlerFSChain,
+		getsvc.WithLocalStorageEngine(newSimpleStorage(t, fsChain)),
+		getsvc.WithClientConstructor(conns),
+		getsvc.WithKeyStorage(util.NewKeyStorage(&key, nil, nil)),
+	)
+	srv := New(handlers(svc), fsChain, nil, nil, key, nopMetrics{}, nopACLChecker{}, nopReqInfoExtractor{}, nil, fixedFutureTimeProvider{}, zap.NewNop())
+
+	return srv, nodes, conns
 }

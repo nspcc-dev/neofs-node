@@ -6,6 +6,7 @@ Changelog for NeoFS Node
 ### Added
 
 ### Fixed
+- GET, HEAD and DELETE failed with "node is under maintenance" for objects available on other container nodes (#4412)
 
 ### Changed
 
