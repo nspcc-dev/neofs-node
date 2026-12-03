@@ -23,6 +23,7 @@ import (
 const forceConfigSet = "force"
 
 var setConfigKnownArgs = []string{
+	netmapAccessBoxFeeKey + "=",
 	netmapBasicIncomeRateKey + "=",
 	netmapContainerFeeKey + "=",
 	netmapContainerAliasFeeKey + "=",
@@ -76,7 +77,8 @@ func dumpNetworkConfig(cmd *cobra.Command, _ []string) error {
 		}
 
 		switch string(k) {
-		case netmapBasicIncomeRateKey,
+		case netmapAccessBoxFeeKey,
+			netmapBasicIncomeRateKey,
 			netmapContainerFeeKey, netmapContainerAliasFeeKey,
 			netmapEigenTrustIterationsKey,
 			netmapEpochKey,
@@ -153,7 +155,8 @@ func parseConfigPair(kvStr string, force bool) (key string, val any, err error) 
 	}
 
 	switch key {
-	case netmapBasicIncomeRateKey,
+	case netmapAccessBoxFeeKey,
+		netmapBasicIncomeRateKey,
 		netmapContainerFeeKey, netmapContainerAliasFeeKey,
 		netmapEigenTrustIterationsKey,
 		netmapEpochKey,

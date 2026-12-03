@@ -16,6 +16,7 @@ const (
 	EpochDurationConfig        = "EpochDuration"
 	ContainerFeeConfig         = "ContainerFee"
 	ContainerAliasFeeConfig    = "ContainerAliasFee"
+	AccessBoxFeeConfig         = "AccessBoxFee"
 	EigenTrustIterationsConfig = "EigenTrustIterations"
 	EigenTrustAlphaConfig      = "EigenTrustAlpha"
 	WithdrawFeeConfig          = "WithdrawFee"
@@ -185,6 +186,8 @@ type NetworkConfiguration struct {
 
 	ContainerAliasFee uint64
 
+	AccessBoxFee uint64
+
 	EigenTrustIterations uint64
 
 	EigenTrustAlpha float64
@@ -215,10 +218,15 @@ func (c *Client) ReadNetworkConfiguration() (NetworkConfiguration, error) {
 		return res, fmt.Errorf("record list (%s): %w", configListMethod, err)
 	}
 
+	return parseNetworkConfiguration(arr)
+}
+
+func parseNetworkConfiguration(arr []stackitem.Item) (NetworkConfiguration, error) {
+	var res NetworkConfiguration
 	m := make(map[string]struct{}, len(arr))
 	res.Raw = make([]RawNetworkParameter, 0, len(arr))
 
-	err = iterateRecords(arr, func(name string, value []byte) error {
+	err := iterateRecords(arr, func(name string, value []byte) error {
 		_, ok := m[name]
 		if ok {
 			return fmt.Errorf("duplicated config name %s", name)
@@ -242,12 +250,15 @@ func (c *Client) ReadNetworkConfiguration() (NetworkConfiguration, error) {
 			res.ContainerFee = bytesToUint64(value)
 		case ContainerAliasFeeConfig:
 			res.ContainerAliasFee = bytesToUint64(value)
+		case AccessBoxFeeConfig:
+			res.AccessBoxFee = bytesToUint64(value)
 		case EigenTrustIterationsConfig:
 			res.EigenTrustIterations = bytesToUint64(value)
 		case EigenTrustAlphaConfig:
-			res.EigenTrustAlpha, err = strconv.ParseFloat(string(value), 64)
-			if err != nil {
-				return fmt.Errorf("invalid prm %s: %w", EigenTrustAlphaConfig, err)
+			var parseErr error
+			res.EigenTrustAlpha, parseErr = strconv.ParseFloat(string(value), 64)
+			if parseErr != nil {
+				return fmt.Errorf("invalid prm %s: %w", EigenTrustAlphaConfig, parseErr)
 			}
 		case WithdrawFeeConfig:
 			res.WithdrawalFee = bytesToUint64(value)

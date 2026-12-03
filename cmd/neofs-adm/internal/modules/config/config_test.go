@@ -30,6 +30,8 @@ func TestGenerateConfigExample(t *testing.T) {
 	require.Equal(t, 240, v.GetInt("network.epoch_duration"))
 	require.Equal(t, 100000000, v.GetInt("network.basic_income_rate"))
 	require.Equal(t, 1000, v.GetInt("network.fee.container"))
+	require.True(t, v.IsSet("network.fee.access_box"))
+	require.Equal(t, 0, v.GetInt("network.fee.access_box"))
 	require.Equal(t, 100000000, v.GetInt("network.fee.withdraw"))
 
 	for i := range n {

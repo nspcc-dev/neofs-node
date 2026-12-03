@@ -21,6 +21,7 @@ type configTemplate struct {
 	BasicIncomeRate   int
 	ContainerFee      int
 	ContainerAliasFee int
+	AccessBoxFee      int
 	WithdrawFee       int
 	AlphabetNames     []string
 }
@@ -34,6 +35,7 @@ network:
   fee:
     container: {{ .ContainerFee}}
     container_alias: {{ .ContainerAliasFee }}
+    access_box: {{ .AccessBoxFee}}
     withdraw: {{ .WithdrawFee}}
 # if credentials section is omitted, then neofs-adm will require manual password input
 credentials:{{ range.AlphabetNames}}
@@ -107,6 +109,7 @@ func generateConfigExample(appDir string, credSize int) (string, error) {
 		BasicIncomeRate:   1_0000_0000, // 0.0001 GAS per GiB (Fixed12)
 		ContainerFee:      1000,        // 0.000000001 * 7 GAS per container (Fixed12)
 		ContainerAliasFee: 500,         // ContainerFee / 2
+		AccessBoxFee:      0,           // GAS per access box per alphabet node (Fixed12)
 		WithdrawFee:       1_0000_0000, // 1.0 GAS (Fixed8)
 		AlphabetNames:     make([]string, 0, credSize),
 	}
