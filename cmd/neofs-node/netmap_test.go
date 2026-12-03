@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"maps"
+	"sync"
 	"testing"
 
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
@@ -104,7 +105,10 @@ func TestBuildNetworkInfo(t *testing.T) {
 	})
 }
 
-func TestSetNetmapStatus_FailedOnlineAfterOffline(t *testing.T) {
+// newTestCfgWithoutChain returns a node with the given status in the network
+// map, the heartbeat turned off and no connection to the chain: its requests
+// fail with [client.ErrConnectionLost].
+func newTestCfgWithoutChain(t *testing.T, inNetmap control.NetmapStatus) *cfg {
 	key, err := keys.NewPrivateKey()
 	require.NoError(t, err)
 
@@ -117,14 +121,46 @@ func TestSetNetmapStatus_FailedOnlineAfterOffline(t *testing.T) {
 	c.nCli = nCli
 	c.cfgNetmap.needBootstrap = true
 	c.cfgNetmap.state = newNetworkState(c.log, 0)
-	c.cfgNetmap.state.setControlNetmapStatus(control.NetmapStatus_OFFLINE)
+	c.cfgNetmap.state.setControlNetmapStatus(inNetmap)
 	c.cfgNetmap.reBoostrapTurnedOff.Store(true)
+	return c
+}
+
+func TestSetNetmapStatus_FailedOnlineAfterOffline(t *testing.T) {
+	c := newTestCfgWithoutChain(t, control.NetmapStatus_OFFLINE)
 	c.isMaintenance.Store(true)
 
-	err = c.SetNetmapStatus(control.NetmapStatus_ONLINE)
+	err := c.SetNetmapStatus(control.NetmapStatus_ONLINE)
 	require.ErrorIs(t, err, client.ErrConnectionLost)
 	require.True(t, c.cfgNetmap.reBoostrapTurnedOff.Load())
 	require.True(t, c.isMaintenance.Load())
+}
+
+func TestSetNetmapStatus_NetmapBehind(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// what the network map has for the node, and what the node does
+		inNetmap    control.NetmapStatus
+		maintenance bool
+		set         control.NetmapStatus
+	}{
+		{name: "online", inNetmap: control.NetmapStatus_ONLINE, maintenance: true, set: control.NetmapStatus_ONLINE},
+		{name: "maintenance", inNetmap: control.NetmapStatus_MAINTENANCE, set: control.NetmapStatus_MAINTENANCE},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newTestCfgWithoutChain(t, tc.inNetmap)
+			c.isMaintenance.Store(tc.maintenance)
+
+			// the command is not taken for done; the request cannot be sent here
+			err := c.SetNetmapStatus(tc.set)
+			require.ErrorIs(t, err, client.ErrConnectionLost)
+			if tc.set == control.NetmapStatus_ONLINE {
+				// and a failed one changes nothing
+				require.True(t, c.isMaintenance.Load())
+				require.True(t, c.cfgNetmap.reBoostrapTurnedOff.Load())
+			}
+		})
+	}
 }
 
 func TestStopMaintenance(t *testing.T) {
@@ -228,4 +264,73 @@ func TestNetmapStatusMetric(t *testing.T) {
 
 	s.setControlNetmapStatus(control.NetmapStatus_MAINTENANCE)
 	require.EqualValues(t, control.NetmapStatus_MAINTENANCE, get())
+}
+
+// Node metrics can be registered once per process.
+var testNodeMetrics = sync.OnceValue(func() *metrics.NodeMetrics {
+	return metrics.NewNodeMetrics("", func() int32 { return 0 })
+})
+
+func TestSetInitialNetworkState_Maintenance(t *testing.T) {
+	var online, maintenance netmap.NodeInfo
+	online.SetOnline()
+	maintenance.SetMaintenance()
+
+	for _, tc := range []struct {
+		name        string
+		ni          *netmap.NodeInfo
+		candidate   *netmap.NodeInfo
+		relay       bool
+		maintenance bool
+	}{
+		{name: "not in the network map"},
+		{name: "online", ni: &online, candidate: &online},
+		{name: "maintenance", ni: &maintenance, candidate: &maintenance, maintenance: true},
+		{name: "online, no candidate record", ni: &online},
+		{name: "maintenance, no candidate record", ni: &maintenance, maintenance: true},
+		{name: "maintenance set, the network map is behind", ni: &online, candidate: &maintenance, maintenance: true},
+		{name: "set online, the network map is behind", ni: &maintenance, candidate: &online},
+		{name: "maintenance, relay mode", ni: &maintenance, candidate: &maintenance, relay: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := newNetworkState(zap.NewNop(), 0)
+			state.metrics = testNodeMetrics()
+			c := &cfg{
+				internals: internals{log: zap.NewNop()},
+				cfgNetmap: cfgNetmap{state: state, needBootstrap: !tc.relay},
+			}
+
+			setInitialNetworkState(c, 1, tc.ni, tc.candidate)
+			require.Equal(t, tc.maintenance, c.isMaintenance.Load())
+		})
+	}
+}
+
+func TestNetmapStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		inNetmap    control.NetmapStatus
+		maintenance bool
+		relay       bool
+		exp         control.NetmapStatus
+	}{
+		{name: "undefined", exp: control.NetmapStatus_STATUS_UNDEFINED},
+		{name: "online", inNetmap: control.NetmapStatus_ONLINE, exp: control.NetmapStatus_ONLINE},
+		{name: "maintenance", inNetmap: control.NetmapStatus_MAINTENANCE, maintenance: true, exp: control.NetmapStatus_MAINTENANCE},
+		{name: "set online, the network map is behind", inNetmap: control.NetmapStatus_MAINTENANCE, exp: control.NetmapStatus_ONLINE},
+		{name: "maintenance set, the network map is behind", inNetmap: control.NetmapStatus_ONLINE, maintenance: true, exp: control.NetmapStatus_MAINTENANCE},
+		{name: "not in the network map", inNetmap: control.NetmapStatus_OFFLINE, exp: control.NetmapStatus_OFFLINE},
+		{name: "set offline from maintenance", inNetmap: control.NetmapStatus_OFFLINE, maintenance: true, exp: control.NetmapStatus_OFFLINE},
+		{name: "relay mode", inNetmap: control.NetmapStatus_MAINTENANCE, relay: true, exp: control.NetmapStatus_MAINTENANCE},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var c cfg
+			c.cfgNetmap.needBootstrap = !tc.relay
+			c.cfgNetmap.state = newNetworkState(zap.NewNop(), 0)
+			c.cfgNetmap.state.setControlNetmapStatus(tc.inNetmap)
+			c.isMaintenance.Store(tc.maintenance)
+
+			require.Equal(t, tc.exp, c.NetmapStatus())
+		})
+	}
 }

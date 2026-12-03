@@ -27,16 +27,16 @@ next network map. The change will take effect no earlier than the next epoch
 in which a new version of the network map is released.
 
 Until then other nodes treat the node as an online one: if it is switched off,
-its replicas can be recreated like those of a failed node. A restarted node
-announces the state that the network map has for it, so a state that is not
-there yet is lost. Before switching the node off or restarting it, wait until
-the network map shows the new state: `neofs-cli netmap nodeinfo` shows it for
-the node itself, `neofs-cli netmap snapshot` for all nodes. The same applies
-when the maintenance is stopped.
+its replicas can be recreated like those of a failed node. Before switching the
+node off, wait until the network map shows the new state: `neofs-cli netmap
+nodeinfo` shows it for the node itself, `neofs-cli netmap snapshot` for all
+nodes. The same applies when the maintenance is stopped.
 
-A node that is restarted while the network map shows it in the MM state keeps
-that state in the network map, but serves object operations again. Repeating
-the command changes nothing then, the state being set already.
+A restarted node goes on with the state it announced last, also when the
+network map does not show that state yet: a node in the MM state still denies
+object operations after the restart. A restart before the Inner Ring has
+processed the request can still undo the command, and a node that registers
+again at start leaves the MM state (see below).
 
 The network map keeps the MM state for as long as the node sends heartbeats. A
 node that is switched off is removed from the network map like any other one,

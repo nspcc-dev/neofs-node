@@ -48,8 +48,18 @@ func (c *cfg) stopControlGRPC() {
 	}
 }
 
+// NetmapStatus returns the status of the node in the network map. The network
+// map can be behind the last command, so whether a node that is in it is under
+// maintenance or online is told by the node's own state.
 func (c *cfg) NetmapStatus() control.NetmapStatus {
-	return c.cfgNetmap.state.controlNetmapStatus()
+	switch st := c.cfgNetmap.state.controlNetmapStatus(); {
+	case !c.needBootstrap() || st != control.NetmapStatus_MAINTENANCE && st != control.NetmapStatus_ONLINE:
+		return st
+	case c.isMaintenance.Load():
+		return control.NetmapStatus_MAINTENANCE
+	default:
+		return control.NetmapStatus_ONLINE
+	}
 }
 
 func (c *cfg) setHealthStatus(st control.HealthStatus) {

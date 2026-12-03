@@ -469,7 +469,7 @@ func initCfg(appCfg *config.Config) *cfg {
 	c.ownerIDFromKey = user.NewFromECDSAPublicKey(key.PrivateKey.PublicKey)
 
 	c.metricsCollector = metrics.NewNodeMetrics(misc.Version, func() int32 {
-		return int32(c.networkState.controlNetmapStatus())
+		return int32(c.NetmapStatus())
 	})
 	c.networkState.metrics = c.metricsCollector
 
@@ -651,7 +651,7 @@ func (c *cfg) bootstrapOnline() error {
 // node state which can be "maintenance" or "online".
 func (c *cfg) heartbeat() error {
 	var (
-		currentStatus = c.cfgNetmap.state.controlNetmapStatus()
+		currentStatus = c.NetmapStatus()
 		st            *big.Int
 	)
 	switch currentStatus {

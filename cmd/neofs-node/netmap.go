@@ -122,9 +122,7 @@ func (s *networkState) setNodeInfo(ni *netmap.NodeInfo) {
 	s.setControlNetmapStatus(ctrlNetSt)
 }
 
-// sets the current node state to the given value. Subsequent cfg.bootstrap
-// calls will process this value to decide what status node should set in the
-// network.
+// sets the current node state to the given value. See also [cfg.NetmapStatus].
 func (s *networkState) setControlNetmapStatus(st control.NetmapStatus) {
 	s.controlNetStatus.Store(st)
 }
@@ -335,6 +333,36 @@ func initNetmapState(c *cfg) {
 	epoch, ni, err := getNetworkState(c)
 	fatalOnErrDetails("getting network state", err)
 
+	var candidate *netmap.NodeInfo
+	if c.needBootstrap() && ni != nil {
+		candidate, err = c.localCandidate()
+		if err != nil {
+			c.log.Warn("could not get candidate record of the node, going by its network map entry", zap.Error(err))
+		}
+	}
+
+	setInitialNetworkState(c, epoch, ni, candidate)
+}
+
+// localCandidate returns the candidate record of the node if any. It has the
+// state that the node announced last, the network map shows that state from
+// the next epoch on.
+func (c *cfg) localCandidate() (*netmap.NodeInfo, error) {
+	candidates, err := c.nCli.GetCandidates()
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range candidates {
+		if bytes.Equal(candidates[i].PublicKey(), c.binPublicKey) {
+			return &candidates[i], nil
+		}
+	}
+
+	return nil, nil
+}
+
+func setInitialNetworkState(c *cfg, epoch uint64, ni, candidate *netmap.NodeInfo) {
 	stateWord := "undefined"
 
 	if ni != nil {
@@ -343,6 +371,8 @@ func initNetmapState(c *cfg) {
 			stateWord = "online"
 		case ni.IsOffline():
 			stateWord = "offline"
+		case ni.IsMaintenance():
+			stateWord = "maintenance"
 		}
 	}
 
@@ -352,6 +382,16 @@ func initNetmapState(c *cfg) {
 	)
 
 	updateLocalState(c, epoch, ni)
+
+	if c.needBootstrap() && ni != nil {
+		// a status command given shortly before is in the candidate record only
+		if candidate == nil {
+			candidate = ni
+		}
+		if candidate.IsMaintenance() {
+			c.startMaintenance()
+		}
+	}
 }
 
 func getNetworkState(c *cfg) (uint64, *netmap.NodeInfo, error) {
@@ -429,7 +469,7 @@ func (c *cfg) SetNetmapStatus(st control.NetmapStatus) error {
 		return errRelayBootstrap
 	}
 
-	var currentStatus = c.cfgNetmap.state.controlNetmapStatus()
+	var currentStatus = c.NetmapStatus()
 
 	if currentStatus == st {
 		return nil // no-op
@@ -454,9 +494,12 @@ func (c *cfg) SetNetmapStatus(st control.NetmapStatus) error {
 		c.cfgNetmap.reBoostrapTurnedOff.Store(false)
 		return c.setMaintenanceStatus()
 	case control.NetmapStatus_ONLINE:
-		c.cfgNetmap.reBoostrapTurnedOff.Store(false)
-		c.stopMaintenance()
-		return c.updateNetMapState(netmaprpc.NodeStateOnline)
+		err := c.updateNetMapState(netmaprpc.NodeStateOnline)
+		if err == nil {
+			c.cfgNetmap.reBoostrapTurnedOff.Store(false)
+			c.stopMaintenance()
+		}
+		return err
 	default:
 		return fmt.Errorf("unsupported status %v", st)
 	}

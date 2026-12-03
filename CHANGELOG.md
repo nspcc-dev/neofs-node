@@ -25,6 +25,10 @@ Changelog for NeoFS Node
 - SN that registered as online while in maintenance (set offline and then online again, or reloaded with changed attributes) was online in the network map but refused object requests with "node is under maintenance" (#4433)
 - Payload-only GET of a split object failed with "node is under maintenance" or "object not found" although another container node had the requested part (#4412)
 - Policer removed the copies made by `neofs-cli control shards evacuate` when the evacuated shard was the preferred one of the object (#4435)
+- SN restarted while in maintenance served object requests as if it was online (#4404)
+- SN restarted before the network map showed its last `neofs-cli control set-status --status maintenance` or `online` command undid the command (#4404)
+- SN's heartbeat could undo a `neofs-cli control set-status` command given shortly before an epoch change: the node stayed in maintenance in the network map after `--status online`, or online after `--status maintenance` (#4404)
+- `neofs-cli control set-status --status online` or `maintenance` did nothing when the node's entry in the network map already had that state but the node itself had not, e.g. after the opposite command earlier in the epoch (#4404)
 
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)
