@@ -38,14 +38,8 @@ The lowest not used bucket index: 20.
 
 ## Version 13
 
-Objects of a container marked for garbage collection are counted until they
-are deleted: PHY and the per-type counters follow the objects that are still
-stored, the garbage counter equals PHY and the payload counter is zero.
-
-In other containers the garbage counter is the number of garbage marks,
-including the marks of objects that are not stored in the metabase.
-
-Object counters are updated (resynced) for all containers.
+No schema change, just a counter resync to fix potential issues with GC-marked
+containers and objects.
 
 ## Version 12
 
