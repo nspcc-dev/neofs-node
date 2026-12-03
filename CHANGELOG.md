@@ -57,7 +57,7 @@ Changelog for NeoFS Node
 
 ### Updated
 - `github.com/nspcc-dev/neofs-sdk-go` module to `v1.0.0-rc.24.0.20261201065354-f53dc49baf3e` (#4267, #4302, #4341, #4367, #4378)
-- `github.com/nspcc-dev/neofs-contract` module to `v0.28.1-0.20261110143356-1fd09a8bf001` (#4268)
+- `github.com/nspcc-dev/neofs-contract` module to `v0.29.0` (#4268, #4406)
 
 ### Updating from v0.58.2
 This release introduces metabase version 13: objects of removed containers

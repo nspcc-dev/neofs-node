@@ -23,6 +23,7 @@ type contracts struct {
 	proxy      util.Uint160 // in FS chain
 	processing util.Uint160 // in mainnet
 	reputation util.Uint160 // in FS chain
+	accessbox  util.Uint160 // in FS chain
 
 	alphabet []util.Uint160 // in FS chain
 }
@@ -60,6 +61,7 @@ func initContracts(ctx context.Context, _logger *zap.Logger, cfg *config.Contrac
 		{client.NNSContainerContractName, &result.container},
 		{client.NNSReputationContractName, &result.reputation},
 		{client.NNSProxyContractName, &result.proxy},
+		{client.NNSAccessBoxContractName, &result.accessbox},
 	}
 
 	for _, t := range targets {
@@ -177,6 +179,7 @@ func readEmbeddedContracts(deployPrm *deploy.Prm) error {
 		"NeoFS Netmap":       &deployPrm.NetmapContract.Common,
 		"NeoFS Notary Proxy": &deployPrm.ProxyContract.Common,
 		"NeoFS Reputation":   &deployPrm.ReputationContract.Common,
+		"NeoFS Access Box":   &deployPrm.AccessBoxContract.Common,
 	}
 
 	for i := range cs {
