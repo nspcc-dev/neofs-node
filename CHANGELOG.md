@@ -4,11 +4,26 @@ Changelog for NeoFS Node
 ## [Unreleased]
 
 ### Added
-- Support for minimum EC parts required for successful PUT (#4267, #4370)
-- Support of container *AttributeV2 RPC requests (#4268)
-- Support for container policies with limited number of additional nodes (#4269, #4302)
+
+### Fixed
+
+### Changed
+
+### Removed
+
+### Updated
+
+### Updating from v0.59.0
+
+## [0.59.0] - 2026-12-03
+
+### Added
+- Minimum EC parts required for successful PUT (#4267, #4370)
+- Container *AttributeV2 RPC requests (#4268)
+- Container policies with limited number of additional nodes (#4269, #4302)
 - API 2.29 signatures support (#4379)
-- Support for `SELECT *` in container policies (#4378)
+- `SELECT *` support in container policies (#4378)
+- neofs-adm supports AccessBoxFee setting now (#4406)
 
 ### Fixed
 - Shard object counters, payload size, and container size metrics drifted after reviving an object (#4309)
@@ -23,7 +38,7 @@ Changelog for NeoFS Node
 - User attributes with `$Object:` keys could override system object properties in the metabase, affecting SEARCH results and object status (#4339)
 - Missing delegation chain validation for v2 session tokens embedded in objects (#4347)
 - Storage node could return a wrong EC part for rules with 11 or more parts (#4325)
-- eACL attached to container creation was accepted without verifying it is signed by the container owner (#4298)
+- eACL attached to container creation was accepted without verifying if it's signed by the container owner (#4298)
 - Middle parts of a split object bypassed eACL rules on the parent's attributes (#4343)
 - Meta service panicked with "send on closed channel" on shutdown, closing the chain-fed channels before the chain was stopped (#4299)
 - PUT with initial placement `MaxReplicas` and `PreferLocal` could succeed with fewer replicas than required or fail needlessly after an EC rule failure (#4332)
@@ -56,15 +71,13 @@ Changelog for NeoFS Node
 - SN support for X-headers in EC requests (#4386)
 
 ### Updated
-- `github.com/nspcc-dev/neofs-sdk-go` module to `v1.0.0-rc.24.0.20261201065354-f53dc49baf3e` (#4267, #4302, #4341, #4367, #4378)
+- `github.com/nspcc-dev/neofs-sdk-go` module to `v1.0.0-rc.25` (#4267, #4302, #4341, #4367, #4378, #4402)
 - `github.com/nspcc-dev/neofs-contract` module to `v0.29.0` (#4268, #4406)
 
 ### Updating from v0.58.2
-This release introduces metabase version 13: objects of removed containers
-are counted until GC deletes them and every garbage mark is counted. Metabases
-will be migrated automatically on node startup, the migration recounts the
-objects of all containers and it can't be reverted, so older node binaries
-won't open the migrated databases.
+This release introduces metabase version 13 with no schema change. Version
+update fixes potentially wrong counters. Metabases will be migrated automatically
+on node startup, so it can take some time for big shards and rollback isn't possible.
 
 User attributes with `$Object:` keys are no longer indexed in the metabase as
 system object properties (#4339). The upgrade does not clean up entries already
@@ -3415,7 +3428,8 @@ NeoFS-API v2.0 support and updated brand-new storage node application.
 
 First public review release.
 
-[Unreleased]: https://github.com/nspcc-dev/neofs-node/compare/v0.58.2...master
+[Unreleased]: https://github.com/nspcc-dev/neofs-node/compare/v0.59.0...master
+[0.59.0]: https://github.com/nspcc-dev/neofs-node/compare/v0.58.2...v0.59.0
 [0.58.2]: https://github.com/nspcc-dev/neofs-node/compare/v0.58.1...v0.58.2
 [0.58.1]: https://github.com/nspcc-dev/neofs-node/compare/v0.58.0...v0.58.1
 [0.58.0]: https://github.com/nspcc-dev/neofs-node/compare/v0.57.0...v0.58.0
