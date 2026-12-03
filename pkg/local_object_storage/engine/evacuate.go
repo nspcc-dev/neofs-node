@@ -13,6 +13,7 @@ import (
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
 	meta "github.com/nspcc-dev/neofs-node/pkg/local_object_storage/metabase"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/shard"
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
 	"go.uber.org/zap"
@@ -125,7 +126,9 @@ mainLoop:
 						count++
 						continue loop
 					}
-					if errors.Is(err, ierrors.ErrObjectExists) {
+					// "Not found" is how a shard answers for what it has marked as garbage.
+					if errors.Is(err, ierrors.ErrObjectExists) ||
+						errors.Is(err, apistatus.ErrObjectAlreadyRemoved) || errors.Is(err, apistatus.ErrObjectNotFound) {
 						continue loop
 					}
 
