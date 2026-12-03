@@ -95,6 +95,7 @@ func init() {
 	_ = cobra.MarkFlagRequired(createV2Cmd.Flags(), outFlag)
 	_ = cobra.MarkFlagRequired(createV2Cmd.Flags(), commonflags.RPC)
 	createV2Cmd.MarkFlagsOneRequired(commonflags.ExpireAt, commonflags.Lifetime)
+	createV2Cmd.MarkFlagsMutuallyExclusive(commonflags.ExpireAt, commonflags.Lifetime)
 	createV2Cmd.MarkFlagsOneRequired(v2SubjectsFlag, v2SubjectsNNSFlag)
 	_ = cobra.MarkFlagRequired(createV2Cmd.Flags(), v2ContextFlag)
 }

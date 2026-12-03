@@ -64,4 +64,5 @@ func initControlFlushCacheCmd() {
 	ff.Bool(shardAllFlag, false, "Process all shards")
 
 	flushCacheCmd.MarkFlagsOneRequired(shardIDFlag, shardAllFlag)
+	flushCacheCmd.MarkFlagsMutuallyExclusive(shardIDFlag, shardAllFlag)
 }

@@ -144,8 +144,7 @@ func initCommandObjectLock() {
 	ff.Uint64(commonflags.Lifetime, 0, "Lock lifetime")
 	ff.String(commonflags.ExpireAtTime, "", "Expiration time in RFC3339 format")
 	objectLockCmd.MarkFlagsOneRequired(commonflags.ExpireAt, commonflags.Lifetime, commonflags.ExpireAtTime)
-	objectLockCmd.MarkFlagsMutuallyExclusive(commonflags.ExpireAtTime, commonflags.ExpireAt)
-	objectLockCmd.MarkFlagsMutuallyExclusive(commonflags.ExpireAtTime, commonflags.Lifetime)
+	objectLockCmd.MarkFlagsMutuallyExclusive(commonflags.ExpireAt, commonflags.Lifetime, commonflags.ExpireAtTime)
 
 	ff.StringSlice(commonflags.SessionSubjectFlag, nil, commonflags.SessionSubjectFlagUsage)
 	ff.StringSlice(commonflags.SessionSubjectNNSFlag, nil, commonflags.SessionSubjectNNSFlagUsage)

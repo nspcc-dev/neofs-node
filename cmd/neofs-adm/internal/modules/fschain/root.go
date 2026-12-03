@@ -431,6 +431,7 @@ func init() {
 	refillGasCmd.Flags().String(walletAddressFlag, "", "Address of wallet")
 	refillGasCmd.Flags().String(refillGasAmountFlag, "", "Additional amount of GAS to transfer")
 	refillGasCmd.MarkFlagsOneRequired(walletAddressFlag, storageWalletFlag)
+	refillGasCmd.MarkFlagsMutuallyExclusive(walletAddressFlag, storageWalletFlag)
 
 	RootCmd.AddCommand(mintBalanceCmd)
 	mintBalanceCmd.Flags().String(alphabetWalletsFlag, "", "Path to alphabet wallets dir")
@@ -478,6 +479,7 @@ func init() {
 	fs.StringSlice(neoAddressesFlag, nil, "Neo addresses resolved from public keys of the storage nodes")
 	fs.StringSlice(publicKeysFlag, nil, "HEX-encoded public keys of the storage nodes")
 	cmd.MarkFlagsOneRequired(publicKeysFlag, neoAddressesFlag)
+	cmd.MarkFlagsMutuallyExclusive(publicKeysFlag, neoAddressesFlag)
 
 	verifiedNodesDomainCmd.AddCommand(cmd)
 
