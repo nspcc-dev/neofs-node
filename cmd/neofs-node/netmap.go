@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math/big"
@@ -14,6 +15,7 @@ import (
 	"github.com/nspcc-dev/neo-go/pkg/rpcclient"
 	netmaprpc "github.com/nspcc-dev/neofs-contract/rpc/netmap"
 	"github.com/nspcc-dev/neofs-node/pkg/metrics"
+	netmapClient "github.com/nspcc-dev/neofs-node/pkg/morph/client/netmap"
 	"github.com/nspcc-dev/neofs-node/pkg/morph/event"
 	netmapEvent "github.com/nspcc-dev/neofs-node/pkg/morph/event/netmap"
 	"github.com/nspcc-dev/neofs-node/pkg/network"
@@ -494,10 +496,14 @@ func (c *cfg) GetNetworkInfo() (netmap.NetworkInfo, error) {
 		return netmap.NetworkInfo{}, fmt.Errorf("get netmap version: %w", err)
 	}
 
+	return buildNetworkInfo(netmapVersion, c.networkState.CurrentEpoch(), uint64(magic), msPerBlock, netInfoMorph), nil
+}
+
+func buildNetworkInfo(netmapVersion, currentEpoch, magic uint64, msPerBlock int64, netInfoMorph netmapClient.NetworkConfiguration) netmap.NetworkInfo {
 	var ni netmap.NetworkInfo
 	ni.SetNetmapVersion(netmapVersion)
-	ni.SetCurrentEpoch(c.networkState.CurrentEpoch())
-	ni.SetMagicNumber(uint64(magic))
+	ni.SetCurrentEpoch(currentEpoch)
+	ni.SetMagicNumber(magic)
 	ni.SetMsPerBlock(msPerBlock)
 	ni.SetMaxObjectSize(netInfoMorph.MaxObjectSize)
 	ni.SetStoragePrice(netInfoMorph.StoragePrice)
@@ -507,12 +513,15 @@ func (c *cfg) GetNetworkInfo() (netmap.NetworkInfo, error) {
 	ni.SetNumberOfEigenTrustIterations(netInfoMorph.EigenTrustIterations)
 	ni.SetEigenTrustAlpha(netInfoMorph.EigenTrustAlpha)
 	ni.SetWithdrawalFee(netInfoMorph.WithdrawalFee)
+	ni.SetRawNetworkParameter(netmapClient.AccessBoxFeeConfig, binary.LittleEndian.AppendUint64(nil, netInfoMorph.AccessBoxFee))
 
 	for i := range netInfoMorph.Raw {
-		ni.SetRawNetworkParameter(netInfoMorph.Raw[i].Name, netInfoMorph.Raw[i].Value)
+		if len(netInfoMorph.Raw[i].Value) > 0 {
+			ni.SetRawNetworkParameter(netInfoMorph.Raw[i].Name, netInfoMorph.Raw[i].Value)
+		}
 	}
 
-	return ni, nil
+	return ni
 }
 
 func (c *cfg) reloadNodeAttributes() error {

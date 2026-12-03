@@ -5,6 +5,7 @@ import (
 
 	"github.com/nspcc-dev/neo-go/pkg/config"
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
+	"github.com/nspcc-dev/neofs-contract/deploy"
 	"github.com/nspcc-dev/neofs-node/pkg/core/metachain/meta"
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	"github.com/stretchr/testify/require"
@@ -78,5 +79,24 @@ func TestBuildContainerPlacement(t *testing.T) {
 func TestMetadataChainCompatibility(t *testing.T) {
 	if config.HFLatestStable != config.HFGorgon {
 		t.Fatalf("new unknown stable hardfork (%s), adapt it", config.HFLatestStable)
+	}
+}
+
+func TestReadEmbeddedContracts(t *testing.T) {
+	var prm deploy.Prm
+	require.NoError(t, readEmbeddedContracts(&prm))
+
+	for name, c := range map[string]deploy.CommonDeployPrm{
+		"NameService":        prm.NNS.Common,
+		"NeoFS Alphabet":     prm.AlphabetContract.Common,
+		"NeoFS Balance":      prm.BalanceContract.Common,
+		"NeoFS Container":    prm.ContainerContract.Common,
+		"NeoFS Netmap":       prm.NetmapContract.Common,
+		"NeoFS Notary Proxy": prm.ProxyContract.Common,
+		"NeoFS Reputation":   prm.ReputationContract.Common,
+		"NeoFS Access Box":   prm.AccessBoxContract.Common,
+	} {
+		require.Equal(t, name, c.Manifest.Name)
+		require.NotEmpty(t, c.NEF.Script)
 	}
 }
