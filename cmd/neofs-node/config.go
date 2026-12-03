@@ -110,8 +110,9 @@ func (c *cfg) startMaintenance() {
 
 // stops node's maintenance.
 func (c *internals) stopMaintenance() {
-	c.isMaintenance.Store(false)
-	c.log.Info("stopped local node's maintenance")
+	if c.isMaintenance.CompareAndSwap(true, false) {
+		c.log.Info("stopped local node's maintenance")
+	}
 }
 
 type basics struct {
@@ -623,6 +624,7 @@ func (c *cfg) handleLocalNodeInfoFromNetwork(ni *netmap.NodeInfo) {
 // bootstrapOnline puts node into the map with online state.
 func (c *cfg) bootstrapOnline() error {
 	c.log.Info("bootstrapping with online state")
+	c.stopMaintenance()
 	c.cfgNodeInfo.localInfoLock.RLock()
 	ni := c.cfgNodeInfo.localInfo
 	c.cfgNodeInfo.localInfoLock.RUnlock()
