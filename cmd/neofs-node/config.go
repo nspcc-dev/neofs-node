@@ -108,10 +108,11 @@ func (c *cfg) startMaintenance() {
 	c.log.Info("started local node's maintenance")
 }
 
-// stops node's maintenance.
+// stops node's maintenance if any.
 func (c *internals) stopMaintenance() {
-	c.isMaintenance.Store(false)
-	c.log.Info("stopped local node's maintenance")
+	if c.isMaintenance.Swap(false) {
+		c.log.Info("stopped local node's maintenance")
+	}
 }
 
 type basics struct {
@@ -628,7 +629,8 @@ func (c *cfg) handleLocalNodeInfoFromNetwork(ni *netmap.NodeInfo) {
 	c.localNodeInNetmap.Store(ni != nil)
 }
 
-// bootstrapOnline puts node into the map with online state.
+// bootstrapOnline puts node into the map with online state. Node's
+// maintenance, if any, stops with it.
 func (c *cfg) bootstrapOnline() error {
 	c.log.Info("bootstrapping with online state")
 	c.cfgNodeInfo.localInfoLock.RLock()
@@ -636,14 +638,18 @@ func (c *cfg) bootstrapOnline() error {
 	c.cfgNodeInfo.localInfoLock.RUnlock()
 	ni.SetOnline()
 
-	return c.nCli.AddPeer(ni, c.key.PublicKey())
+	err := c.nCli.AddPeer(ni, c.key.PublicKey())
+	if err == nil {
+		c.stopMaintenance()
+	}
+	return err
 }
 
 // heartbeat sends UpdatePeer transaction with the current
 // node state which can be "maintenance" or "online".
 func (c *cfg) heartbeat() error {
 	var (
-		currentStatus = c.cfgNetmap.state.controlNetmapStatus()
+		currentStatus = c.NetmapStatus()
 		st            *big.Int
 	)
 	switch currentStatus {
