@@ -14,6 +14,7 @@ import (
 	meta "github.com/nspcc-dev/neofs-node/pkg/local_object_storage/metabase"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/shard"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/shard/mode"
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	cidtest "github.com/nspcc-dev/neofs-sdk-go/container/id/test"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
@@ -112,6 +113,56 @@ func TestEvacuateShard(t *testing.T) {
 	e.mtx.Unlock()
 
 	checkHasObjects(t)
+}
+
+func TestEvacuateShard_RemovedObject(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		remove func(*testing.T, *StorageEngine, *object.Object)
+		err    error
+	}{
+		{name: "tombstone", err: apistatus.ErrObjectAlreadyRemoved,
+			remove: func(t *testing.T, e *StorageEngine, obj *object.Object) {
+				tomb := generateObjectWithCID(obj.GetContainerID())
+				tomb.AssociateDeleted(obj.GetID())
+				require.NoError(t, e.Put(context.Background(), tomb, nil))
+			}},
+		{name: "container", err: apistatus.ErrObjectNotFound,
+			remove: func(t *testing.T, e *StorageEngine, obj *object.Object) {
+				require.NoError(t, e.InhumeContainer(context.Background(), obj.GetContainerID()))
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, ids, objects := newEngineEvacuate(t, 2, 3)
+
+			evacuated := e.shards[ids[1].String()]
+			require.NoError(t, evacuated.SetMode(mode.ReadOnly))
+
+			var (
+				removed *object.Object
+				onShard int
+			)
+			for _, obj := range objects {
+				if _, err := evacuated.Get(obj.Address(), false); err == nil {
+					onShard++
+					removed = obj
+				}
+			}
+			require.NotNil(t, removed)
+
+			// The read-only shard misses the removal, the other one records it.
+			tc.remove(t, e, removed)
+
+			count, err := e.Evacuate(context.Background(), ids[1:], false, func(addr oid.Address, _ *object.Object) error {
+				return fmt.Errorf("unexpected fault handler call for %s", addr)
+			})
+			require.NoError(t, err)
+			require.Equal(t, onShard-1, count)
+
+			_, err = e.shards[ids[0].String()].Get(removed.Address(), false)
+			require.ErrorIs(t, err, tc.err)
+		})
+	}
 }
 
 func TestEvacuateNetwork(t *testing.T) {
