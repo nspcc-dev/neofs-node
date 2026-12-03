@@ -26,20 +26,31 @@ func VerifyRequestSignatures[B protoencoding.Message](req neofscrypto.SignedRequ
 // for API v2.29+. It requires magic number and a canonical gRPC method name
 // according to provided req. Supports [neofscrypto.N3] scheme.
 func VerifyRequestSignature[B protoencoding.Message](ctx context.Context, req neofscrypto.SignedRequest[B], magic uint64, method string, fsChain N3ScriptRunner) error {
-	if ctx != nil && !requestNeedsSignature(ctx, req) {
+	return VerifyStreamRequestSignature(ctx, req, req.GetMetaHeader(), magic, method, fsChain)
+}
+
+// VerifyStreamRequestSignature verifies a v2.29+ stream request signature,
+// using streamMeta to check whether an unsigned inter-node request is allowed
+// when req carries no meta header.
+func VerifyStreamRequestSignature[B protoencoding.Message](ctx context.Context, req neofscrypto.SignedRequest[B], streamMeta *protosession.RequestMetaHeader, magic uint64, method string, fsChain N3ScriptRunner) error {
+	if ctx != nil && !requestNeedsSignature(ctx, req.GetVerifyHeader(), streamMeta) {
 		return nil
 	}
 
 	var err error
-	if fsChain == nil {
-		err = neofscrypto.VerifyRequest[B](req, magic, method, nil)
-	} else {
-		err = neofscrypto.VerifyRequestN3(req, magic, method, nil, func(data, invocScript, verifScript []byte) error {
-			verifScriptHash := hash.Hash160(verifScript)
-			return verifyN3ScriptsNow(fsChain, verifScriptHash, invocScript, verifScript, func() [sha256.Size]byte {
-				return sha256.Sum256(data)
+	if req.GetMetaHeader() != nil {
+		if fsChain == nil {
+			err = neofscrypto.VerifyRequest[B](req, magic, method, nil)
+		} else {
+			err = neofscrypto.VerifyRequestN3(req, magic, method, nil, func(data, invocScript, verifScript []byte) error {
+				verifScriptHash := hash.Hash160(verifScript)
+				return verifyN3ScriptsNow(fsChain, verifScriptHash, invocScript, verifScript, func() [sha256.Size]byte {
+					return sha256.Sum256(data)
+				})
 			})
-		})
+		}
+	} else {
+		err = verifyRequestSignatureWithoutMeta(req, magic, method, fsChain)
 	}
 	if err != nil {
 		var st apistatus.SignatureVerification
@@ -50,10 +61,39 @@ func VerifyRequestSignature[B protoencoding.Message](ctx context.Context, req ne
 	return nil
 }
 
+func verifyRequestSignatureWithoutMeta[B protoencoding.Message](req neofscrypto.SignedRequest[B], magic uint64, method string, fsChain N3ScriptRunner) error {
+	vh := req.GetVerifyHeader()
+	if vh == nil {
+		return errors.New("missing verification header")
+	}
+	sig := vh.RequestSignature
+	if sig == nil {
+		return errors.New("missing request's signature")
+	}
+
+	rawReq, sz := protoencoding.EncodeRequest(nil, req.GetBody(), req.GetMetaHeader())
+	reqHash := sha256.Sum256(rawReq[:sz])
+	sd := &refs.RequestSignData{
+		MagicNumber: magic,
+		Method:      method,
+		RequestHash: reqHash[:],
+	}
+
+	if sig.Scheme == refs.SignatureScheme_N3 && fsChain != nil {
+		sdBytes := protoencoding.MarshalMessage(sd)
+		verifScriptHash := hash.Hash160(sig.Key)
+		return verifyN3ScriptsNow(fsChain, verifScriptHash, sig.Sign, sig.Key, func() [sha256.Size]byte {
+			return sha256.Sum256(sdBytes)
+		})
+	}
+
+	return neofscrypto.VerifyMessageSignature(sd, sig, nil)
+}
+
 // VerifyRequestSignaturesWithContext is same as [VerifyRequestSignatures], but
 // skips verification for an authenticated inter-node request with TTL equal to one.
 func VerifyRequestSignaturesWithContext[B protoencoding.Message](ctx context.Context, req neofscrypto.SignedRequest[B]) error {
-	if !requestNeedsSignature(ctx, req) {
+	if !requestNeedsSignature(ctx, req.GetVerifyHeader(), req.GetMetaHeader()) {
 		return nil
 	}
 	return verifyRequestSignatures(req, nil)
@@ -72,7 +112,7 @@ func verifyRequestSignatures[B protoencoding.Message](req neofscrypto.SignedRequ
 // VerifyRequestSignaturesN3 is same as [VerifyRequestSignatures] but supports
 // [neofscrypto.N3] scheme.
 func VerifyRequestSignaturesN3[B protoencoding.Message](ctx context.Context, req neofscrypto.SignedRequest[B], fsChain N3ScriptRunner) error {
-	if !requestNeedsSignature(ctx, req) {
+	if !requestNeedsSignature(ctx, req.GetVerifyHeader(), req.GetMetaHeader()) {
 		return nil
 	}
 	return verifyRequestSignatures(req, func(data, invocScript, verifScript []byte) error {
@@ -83,11 +123,10 @@ func VerifyRequestSignaturesN3[B protoencoding.Message](ctx context.Context, req
 	})
 }
 
-func requestNeedsSignature[B protoencoding.Message](ctx context.Context, req neofscrypto.SignedRequest[B]) bool {
-	if req.GetVerifyHeader() != nil {
+func requestNeedsSignature(ctx context.Context, vh *protosession.RequestVerificationHeader, meta *protosession.RequestMetaHeader) bool {
+	if vh != nil {
 		return true
 	}
-	meta := req.GetMetaHeader()
 	if meta == nil || meta.GetTtl() != 1 {
 		return true
 	}

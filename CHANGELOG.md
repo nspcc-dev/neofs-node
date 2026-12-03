@@ -49,6 +49,7 @@ Changelog for NeoFS Node
 - Tombstones, locks and links are written to all shards of a node at the same time, not one shard after another (#4323)
 - Tombstones, locks and links are sent to all container nodes in one round, not to the nodes the policy requires first and the rest afterwards (#4323)
 - Read-only operations from accounting, container and netmap services do not require signatures for 2.29+ requests (#4390)
+- PUT chunk messages of API 2.29+ are not allowed to have meta headers attached (#4402)
 
 ### Removed
 - CLI `--xhdr` (`-x`) flag (#4386)
