@@ -34,6 +34,7 @@ const (
 	nnsContract        = "nns"
 	neofsContract      = "neofs"      // not deployed in FS chain.
 	processingContract = "processing" // not deployed in FS chain.
+	accessBoxContract  = "accessbox"
 	alphabetContract   = "alphabet"
 	balanceContract    = "balance"
 	containerContract  = "container"
@@ -47,6 +48,7 @@ const (
 	netmapMaxObjectSizeKey        = "MaxObjectSize"
 	netmapContainerFeeKey         = "ContainerFee"
 	netmapContainerAliasFeeKey    = "ContainerAliasFee"
+	netmapAccessBoxFeeKey         = "AccessBoxFee"
 	netmapEigenTrustIterationsKey = "EigenTrustIterations"
 	netmapEigenTrustAlphaKey      = "EigenTrustAlpha"
 	netmapBasicIncomeRateKey      = "BasicIncomeRate"
@@ -63,6 +65,7 @@ var (
 		containerContract,
 		proxyContract,
 		reputationContract,
+		accessBoxContract,
 	}
 
 	fullContractList = append([]string{
@@ -410,6 +413,7 @@ func (c *initializeContext) getContractDeployData(ctrHash util.Uint160, ctrName 
 			{netmapMaxObjectSizeKey, maxObjectSizeInitFlag},
 			{netmapContainerFeeKey, containerFeeInitFlag},
 			{netmapContainerAliasFeeKey, containerAliasFeeInitFlag},
+			{netmapAccessBoxFeeKey, accessBoxFeeInitFlag},
 			{netmapBasicIncomeRateKey, incomeRateInitFlag},
 			{netmapWithdrawFeeKey, withdrawFeeInitFlag},
 		} {
@@ -428,7 +432,7 @@ func (c *initializeContext) getContractDeployData(ctrHash util.Uint160, ctrName 
 			c.Contracts[containerContract].Hash,
 			keysParam,
 			configParam)
-	case proxyContract:
+	case proxyContract, accessBoxContract:
 		items = nil
 	case reputationContract:
 	default:

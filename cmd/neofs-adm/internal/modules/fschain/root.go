@@ -27,6 +27,7 @@ const (
 	incomeRateInitFlag        = "network.basic_income_rate"
 	containerFeeInitFlag      = "network.fee.container"
 	containerAliasFeeInitFlag = "network.fee.container_alias"
+	accessBoxFeeInitFlag      = "network.fee.access_box"
 	withdrawFeeInitFlag       = "network.fee.withdraw"
 	containerDumpFlag         = "dump"
 	containerContractFlag     = "container-contract"
