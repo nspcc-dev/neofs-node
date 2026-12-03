@@ -333,6 +333,10 @@ func initNetmapState(c *cfg) {
 	epoch, ni, err := getNetworkState(c)
 	fatalOnErrDetails("getting network state", err)
 
+	setInitialNetworkState(c, epoch, ni)
+}
+
+func setInitialNetworkState(c *cfg, epoch uint64, ni *netmap.NodeInfo) {
 	stateWord := "undefined"
 
 	if ni != nil {
@@ -341,6 +345,8 @@ func initNetmapState(c *cfg) {
 			stateWord = "online"
 		case ni.IsOffline():
 			stateWord = "offline"
+		case ni.IsMaintenance():
+			stateWord = "maintenance"
 		}
 	}
 
@@ -350,6 +356,10 @@ func initNetmapState(c *cfg) {
 	)
 
 	updateLocalState(c, epoch, ni)
+
+	if ni != nil && ni.IsMaintenance() {
+		c.startMaintenance()
+	}
 }
 
 func getNetworkState(c *cfg) (uint64, *netmap.NodeInfo, error) {
