@@ -1,6 +1,7 @@
 package object_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -19,6 +20,7 @@ import (
 	objectsvc "github.com/nspcc-dev/neofs-node/pkg/services/object"
 	putsvc "github.com/nspcc-dev/neofs-node/pkg/services/object/put"
 	objutil "github.com/nspcc-dev/neofs-node/pkg/services/object/util"
+	sdkclient "github.com/nspcc-dev/neofs-sdk-go/client"
 	"github.com/nspcc-dev/neofs-sdk-go/container"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	cidtest "github.com/nspcc-dev/neofs-sdk-go/container/id/test"
@@ -166,6 +168,12 @@ type noopPutHandler struct {
 
 func (x noopPutHandler) Put(ctx context.Context) (*putsvc.Streamer, error) {
 	return x.putSvc.Put(ctx)
+}
+
+type currentTimeProvider struct{}
+
+func (currentTimeProvider) Now() time.Time {
+	return time.Now().UTC()
 }
 
 type stubPutServerStream struct {
@@ -496,6 +504,45 @@ func TestServer_Put(t *testing.T) {
 		require.NotEmpty(t, resp.Body.GetObjectId().GetValue())
 		require.NotNil(t, storage.lastObj)
 		require.Equal(t, payload, storage.lastObj.Payload())
+	})
+
+	t.Run("SDK client 2.29+ put", func(t *testing.T) {
+		sdkSrv := objectsvc.New(noopPutHandler{putSvc: putSvc}, fsChain, nil, nil, signer.ECDSAPrivateKey, mtrc, aclChecker, reqInfoExt, nil, currentTimeProvider{}, zap.NewNop())
+		c := newSDKClient(t, sdkSrv)
+
+		var hdr object.Object
+		hdr.SetContainerID(cID)
+		hdr.SetOwner(signer.UserID())
+
+		t.Run("Write", func(t *testing.T) {
+			storage.lastObj = nil
+			w, err := c.ObjectPutInit(t.Context(), hdr, signer, sdkclient.PrmObjectPutInit{})
+			require.NoError(t, err)
+
+			payload := []byte("sdk write payload")
+			n, err := w.Write(payload)
+			require.NoError(t, err)
+			require.Equal(t, len(payload), n)
+			require.NoError(t, w.Close())
+			require.NotZero(t, w.GetResult().StoredObjectID())
+			require.NotNil(t, storage.lastObj)
+			require.Equal(t, payload, storage.lastObj.Payload())
+		})
+
+		t.Run("ReadFrom", func(t *testing.T) {
+			storage.lastObj = nil
+			w, err := c.ObjectPutInit(t.Context(), hdr, signer, sdkclient.PrmObjectPutInit{})
+			require.NoError(t, err)
+
+			payload := []byte("sdk readfrom payload")
+			n, err := w.ReadFrom(bytes.NewReader(payload))
+			require.NoError(t, err)
+			require.EqualValues(t, len(payload), n)
+			require.NoError(t, w.Close())
+			require.NotZero(t, w.GetResult().StoredObjectID())
+			require.NotNil(t, storage.lastObj)
+			require.Equal(t, payload, storage.lastObj.Payload())
+		})
 	})
 }
 
