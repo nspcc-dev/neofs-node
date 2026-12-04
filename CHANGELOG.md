@@ -6,6 +6,7 @@ Changelog for NeoFS Node
 ### Added
 
 ### Fixed
+- `blobstor.allow_depth_change` set in `storage.shard_defaults` was ignored (#4400)
 
 ### Changed
 

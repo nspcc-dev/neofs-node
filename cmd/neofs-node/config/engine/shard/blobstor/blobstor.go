@@ -31,7 +31,7 @@ type Blobstor struct {
 	Perm                  fs.FileMode   `mapstructure:"perm"`
 	FlushInterval         time.Duration `mapstructure:"flush_interval"`
 	Depth                 uint64        `mapstructure:"depth"`
-	AllowDepthChange      bool          `mapstructure:"allow_depth_change"`
+	AllowDepthChange      *bool         `mapstructure:"allow_depth_change"`
 	NoSync                *bool         `mapstructure:"no_sync"`
 	CombinedCountLimit    int           `mapstructure:"combined_count_limit"`
 	CombinedSizeLimit     internal.Size `mapstructure:"combined_size_limit"`
@@ -58,6 +58,7 @@ func (b *Blobstor) Normalize(def Blobstor) {
 		}
 	}
 	b.NoSync = internal.CheckPtrBool(b.NoSync, def.NoSync)
+	b.AllowDepthChange = internal.CheckPtrBool(b.AllowDepthChange, def.AllowDepthChange)
 	if b.Type == fstree.Type {
 		if b.Depth < 1 || b.Depth > fstree.MaxDepth {
 			if def.Depth < 1 || def.Depth > fstree.MaxDepth {

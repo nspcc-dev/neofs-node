@@ -2,6 +2,8 @@ package engineconfig_test
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -72,7 +74,7 @@ func TestEngineSection(t *testing.T) {
 				require.Equal(t, "tmp/0/blob", ss.Path)
 				require.EqualValues(t, 0644, ss.Perm)
 				require.EqualValues(t, 5, ss.Depth)
-				require.True(t, ss.AllowDepthChange)
+				require.True(t, *ss.AllowDepthChange)
 				require.False(t, *ss.NoSync)
 
 				require.EqualValues(t, 150, gc.RemoverBatchSize)
@@ -97,7 +99,7 @@ func TestEngineSection(t *testing.T) {
 				require.EqualValues(t, 0644, ss.Perm)
 
 				require.EqualValues(t, 5, ss.Depth)
-				require.False(t, ss.AllowDepthChange)
+				require.False(t, *ss.AllowDepthChange)
 				require.True(t, *ss.NoSync)
 
 				require.EqualValues(t, 200, gc.RemoverBatchSize)
@@ -115,5 +117,34 @@ func TestEngineSection(t *testing.T) {
 
 	t.Run("ENV", func(t *testing.T) {
 		configtest.ForEnvFileType(t, path, fileConfigTest)
+	})
+
+	t.Run("shard defaults", func(t *testing.T) {
+		os.Clearenv()
+		cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+		require.NoError(t, os.WriteFile(cfgPath, []byte(`
+storage:
+  shard_defaults:
+    blobstor:
+      allow_depth_change: true
+  shards:
+    - blobstor:
+        type: fstree
+        path: tmp/0/blob
+    - blobstor:
+        type: fstree
+        path: tmp/1/blob
+        allow_depth_change: false
+`), 0o600))
+
+		c, err := config.New(config.WithConfigFile(cfgPath))
+		require.NoError(t, err)
+
+		var allow []bool
+		require.NoError(t, engineconfig.IterateShards(&c.Storage, true, func(sc *shardconfig.ShardDetails) error {
+			allow = append(allow, *sc.Blobstor.AllowDepthChange)
+			return nil
+		}))
+		require.Equal(t, []bool{true, false}, allow)
 	})
 }
