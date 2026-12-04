@@ -1,6 +1,7 @@
 package deletesvc
 
 import (
+	timecore "github.com/nspcc-dev/neofs-node/pkg/core/time"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/util"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
 )
@@ -16,6 +17,7 @@ type Prm struct {
 
 	addr oid.Address
 
+	time           timecore.Provider
 	tombAddrWriter TombstoneAddressWriter
 }
 
@@ -32,4 +34,9 @@ func (p *Prm) WithAddress(addr oid.Address) {
 // WithTombstoneAddressTarget sets tombstone address destination.
 func (p *Prm) WithTombstoneAddressTarget(w TombstoneAddressWriter) {
 	p.tombAddrWriter = w
+}
+
+// WithTimeProvider sets current time provider.
+func (p *Prm) WithTimeProvider(t timecore.Provider) {
+	p.time = t
 }

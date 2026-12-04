@@ -28,6 +28,7 @@ func TestBuildNetworkInfo(t *testing.T) {
 				EigenTrustIterations: 4,
 				EigenTrustAlpha:      0.1,
 				WithdrawalFee:        0,
+				TombstoneLifetime:    98786,
 				Raw: []netmapClient.RawNetworkParameter{
 					{Name: "EmptyRaw", Value: nil},
 					{Name: "NonEmptyRaw", Value: []byte("v")},

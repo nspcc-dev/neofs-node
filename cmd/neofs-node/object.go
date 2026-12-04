@@ -131,11 +131,13 @@ type delNetInfo struct {
 	netmapcore.State
 	tsLifetime uint64
 
-	cfg *cfg
+	cfg              *cfg
+	tsLifetimeGlobal *ttlTombstoneLifetimeCache
 }
 
-func (i *delNetInfo) TombstoneLifetime() (uint64, error) {
-	return i.tsLifetime, nil
+func (i *delNetInfo) TombstoneLifetime() (uint64, uint64, error) {
+	i.tsLifetimeGlobal.TombstoneLifetime()
+	return i.tsLifetime, i.tsLifetimeGlobal.TombstoneLifetime(), nil
 }
 
 // LocalNodeID returns node owner ID calculated from configured private key.
@@ -298,7 +300,13 @@ func initObjectService(c *cfg) {
 		deletesvc.WithNetworkInfo(&delNetInfo{
 			State:      c.cfgNetmap.state,
 			tsLifetime: c.cfgObject.tombstoneLifetime,
-
+			tsLifetimeGlobal: newttlTombstoneLifetimeCache(func() (uint64, error) {
+				ni, err := c.GetNetworkInfo()
+				if err != nil {
+					return 0, fmt.Errorf("get network info: %w", err)
+				}
+				return ni.TombstoneLifetime(), nil
+			}),
 			cfg: c,
 		}),
 		deletesvc.WithKeyStorage(keyStorage),
