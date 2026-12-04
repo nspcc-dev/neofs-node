@@ -751,6 +751,7 @@ func (s *Server) Delete(ctx context.Context, req *protoobject.DeleteRequest) (*p
 	p.SetCommonParameters(cp)
 	p.WithAddress(oid.NewAddress(cnrID, objID))
 	p.WithTombstoneAddressTarget((*deleteResponseBody)(&rb))
+	p.WithTimeProvider(s.chainTime)
 	err = s.handlers.Delete(ctx, p)
 	if err != nil && !errors.Is(err, apistatus.ErrIncomplete) {
 		return s.makeStatusDeleteResponse(err, req), nil

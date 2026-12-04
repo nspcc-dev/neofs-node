@@ -467,3 +467,15 @@ func (c *singleValueTTLCache[T]) Value() T {
 
 	return value
 }
+
+type ttlTombstoneLifetimeCache singleValueTTLCache[uint64]
+
+func (c *ttlTombstoneLifetimeCache) TombstoneLifetime() uint64 {
+	return (*singleValueTTLCache[uint64])(c).Value()
+}
+
+func newttlTombstoneLifetimeCache(src func() (uint64, error)) *ttlTombstoneLifetimeCache {
+	return &ttlTombstoneLifetimeCache{
+		src: src,
+	}
+}

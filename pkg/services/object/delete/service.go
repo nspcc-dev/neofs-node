@@ -23,8 +23,10 @@ type NetworkInfo interface {
 	netmapcore.State
 
 	// TombstoneLifetime must return the lifespan of the tombstones
-	// in the NeoFS epochs.
-	TombstoneLifetime() (uint64, error)
+	// in the NeoFS epochs as the first arg, or global time settings
+	// in seconds as the second arg (if available). If global setting
+	// is available in the network, it MUST be non-zero.
+	TombstoneLifetime() (uint64, uint64, error)
 
 	// LocalNodeID returns user ID of the local storage node. Result must not be nil.
 	// New tombstone objects will have the result as an owner ID if removal is executed w/o a session.

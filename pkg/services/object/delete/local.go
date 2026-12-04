@@ -1,7 +1,9 @@
 package deletesvc
 
 import (
+	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	"go.uber.org/zap"
@@ -21,7 +23,7 @@ func (exec *execCtx) executeLocal() {
 }
 
 func (exec *execCtx) formTombstone() (ok bool) {
-	tsLifetime, err := exec.svc.netInfo.TombstoneLifetime()
+	tsLifetimeEpochs, tsLifetimeSeconds, err := exec.svc.netInfo.TombstoneLifetime()
 	if err != nil {
 		exec.status = statusUndefined
 		exec.err = err
@@ -43,11 +45,29 @@ func (exec *execCtx) formTombstone() (ok bool) {
 
 	exec.tombstoneObj = object.New(exec.containerID(), owner)
 
-	var a object.Attribute
-	a.SetKey(object.AttributeExpirationEpoch) //nolint:staticcheck
-	a.SetValue(strconv.FormatUint(exec.svc.netInfo.CurrentEpoch()+tsLifetime, 10))
-	exec.tombstoneObj.SetAttributes(a)
-	exec.tombstoneObj.AssociateDeleted(exec.address().Object())
+	if tsLifetimeSeconds > 0 {
+		now := exec.prm.time.Now()
+		err := exec.tombstoneObj.SetExpirationTime(now.Add(time.Duration(tsLifetimeSeconds) * time.Second))
+		if err != nil {
+			exec.status = statusUndefined
+			exec.err = fmt.Errorf("setting timbstone expiration time ('%s' + %d seconds): %w",
+				now, tsLifetimeSeconds, err)
+
+			exec.log.Debug("setting tombstone expiration time",
+				zap.Time("now", now),
+				zap.Uint64("tsLifetime", tsLifetimeSeconds),
+				zap.Error(err),
+			)
+
+			return false
+		}
+	} else {
+		var a object.Attribute
+		a.SetKey(object.AttributeExpirationEpoch) //nolint:staticcheck
+		a.SetValue(strconv.FormatUint(exec.svc.netInfo.CurrentEpoch()+tsLifetimeEpochs, 10))
+		exec.tombstoneObj.SetAttributes(a)
+		exec.tombstoneObj.AssociateDeleted(exec.address().Object())
+	}
 
 	return true
 }

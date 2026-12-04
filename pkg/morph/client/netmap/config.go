@@ -20,6 +20,7 @@ const (
 	EigenTrustIterationsConfig = "EigenTrustIterations"
 	EigenTrustAlphaConfig      = "EigenTrustAlpha"
 	WithdrawFeeConfig          = "WithdrawFee"
+	TombstoneLifetimeConfig    = "TombstoneLifetime"
 )
 
 // MaxObjectSize receives max object size configuration
@@ -109,6 +110,18 @@ func (c *Client) WithdrawFee() (uint64, error) {
 	return fee, nil
 }
 
+// TombstoneLifetime return global configuration value of tombstones
+// lifetime in seconds. Returns [ErrConfigNotFound] if config is not
+// found in the contract.
+func (c *Client) TombstoneLifetime() (uint64, error) {
+	lifetime, err := c.readUInt64Config(TombstoneLifetimeConfig)
+	if err != nil {
+		return 0, fmt.Errorf("(%T) could not get withdraw fee: %w", c, err)
+	}
+
+	return lifetime, nil
+}
+
 func (c *Client) readUInt64Config(key string) (uint64, error) {
 	v, err := c.config([]byte(key), IntegerAssert)
 	if err != nil {
@@ -194,6 +207,8 @@ type NetworkConfiguration struct {
 
 	WithdrawalFee uint64
 
+	TombstoneLifetime uint64
+
 	Raw []RawNetworkParameter
 }
 
@@ -262,6 +277,8 @@ func parseNetworkConfiguration(arr []stackitem.Item) (NetworkConfiguration, erro
 			}
 		case WithdrawFeeConfig:
 			res.WithdrawalFee = bytesToUint64(value)
+		case TombstoneLifetimeConfig:
+			res.TombstoneLifetime = bytesToUint64(value)
 		}
 
 		return nil
