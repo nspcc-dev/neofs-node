@@ -2,11 +2,13 @@ package acl
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/engine"
 	v2 "github.com/nspcc-dev/neofs-node/pkg/services/object/acl/v2"
 	"github.com/nspcc-dev/neofs-sdk-go/bearer"
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/container/acl"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	cidtest "github.com/nspcc-dev/neofs-sdk-go/container/id/test"
@@ -33,6 +35,42 @@ type testEACLSource struct {
 
 func (s testEACLSource) GetEACL(cid.ID) (eacl.Table, error) {
 	return s.table, nil
+}
+
+type failingEACLSource struct {
+	err error
+}
+
+func (s failingEACLSource) GetEACL(cid.ID) (eacl.Table, error) {
+	return eacl.Table{}, s.err
+}
+
+func TestCheckEACLReadFailure(t *testing.T) {
+	newChecker := func(err error) *Checker {
+		return NewChecker(new(CheckerPrm).
+			SetLocalStorage(&engine.StorageEngine{}).
+			SetValidator(eacl.NewValidator()).
+			SetEACLSource(failingEACLSource{err}).
+			SetHeaderSource(emptyHeaderSource{}))
+	}
+	info := v2.RequestInfo{Operation: acl.OpObjectHead, RequestRole: acl.RoleOthers}
+	info.Container.SetBasicACL(acl.PublicRWExtended)
+	req := &protoobject.HeadRequest{}
+
+	t.Run("internal error", func(t *testing.T) {
+		err := newChecker(errors.New("connection lost")).CheckEACL(t.Context(), req, cidtest.ID(), oidtest.ID(), info)
+		require.ErrorIs(t, err, apistatus.ErrServerInternal)
+		require.ErrorContains(t, err, "get eACL: connection lost")
+	})
+	t.Run("no eACL", func(t *testing.T) {
+		err := newChecker(apistatus.ErrEACLNotFound).CheckEACL(t.Context(), req, cidtest.ID(), oidtest.ID(), info)
+		require.NoError(t, err)
+	})
+	t.Run("status", func(t *testing.T) {
+		err := newChecker(apistatus.ErrContainerNotFound).CheckEACL(t.Context(), req, cidtest.ID(), oidtest.ID(), info)
+		require.ErrorIs(t, err, apistatus.ErrContainerNotFound)
+		require.NotErrorIs(t, err, apistatus.ErrServerInternal)
+	})
 }
 
 func TestCheckEACLUnavailableObjectAttributes(t *testing.T) {

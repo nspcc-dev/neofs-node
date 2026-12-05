@@ -6,6 +6,7 @@ Changelog for NeoFS Node
 ### Added
 
 ### Fixed
+- Object requests were answered 2048 access denied when the node could not read the eACL or a split object header it needs (#4318)
 
 ### Changed
 

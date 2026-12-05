@@ -211,6 +211,10 @@ func basicACLErr(info aclsvc.RequestInfo) error {
 }
 
 func eACLErr(info aclsvc.RequestInfo, err error) error {
+	if errors.Is(err, apistatus.ErrServerInternal) {
+		return err // the check could not be done, it is not a denial
+	}
+
 	var errAccessDenied apistatus.ObjectAccessDenied
 	errAccessDenied.WriteReason(fmt.Sprintf(accessDeniedEACLReasonFmt, info.Operation, err))
 
