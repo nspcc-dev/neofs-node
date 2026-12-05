@@ -2,7 +2,6 @@ package ec
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"slices"
 	"strconv"
@@ -22,28 +21,25 @@ func (x Rule) String() string {
 	return strconv.FormatUint(uint64(x.DataPartNum), 10) + "/" + strconv.FormatUint(uint64(x.ParityPartNum), 10)
 }
 
-var (
-	zeroHash    = sha256.Sum256(nil)
-	zeroHashStr = hex.EncodeToString(zeroHash[:])
-)
+var zeroHash = sha256.Sum256(nil)
 
 // Encode encodes given data according to specified EC rule and returns coded
 // parts. First [Rule.DataPartNum] elements are data parts, other
 // [Rule.ParityPartNum] ones are parity blocks. The second returned value is
-// payload sha256 hashes of the encoded parts.
+// payload SHA-256 hashes of the encoded parts.
 //
 // All parts are the same length. If data len is not divisible by
 // [Rule.DataPartNum], last data part is aligned with zeros.
 //
 // If data is empty, all parts are nil.
-func Encode(rule Rule, data []byte) ([][]byte, []string, error) {
+func Encode(rule Rule, data []byte) ([][]byte, [][sha256.Size]byte, error) {
 	if len(data) == 0 {
 		var (
 			partsNumber = rule.DataPartNum + rule.ParityPartNum
-			hashes      = make([]string, 0, partsNumber)
+			hashes      = make([][sha256.Size]byte, 0, partsNumber)
 		)
 		for range partsNumber {
-			hashes = append(hashes, zeroHashStr)
+			hashes = append(hashes, zeroHash)
 		}
 		return make([][]byte, partsNumber), hashes, nil
 	}
@@ -63,14 +59,9 @@ func Encode(rule Rule, data []byte) ([][]byte, []string, error) {
 		return nil, nil, fmt.Errorf("calculate Reed-Solomon parity: %w", err)
 	}
 
-	var (
-		sums = make([]string, len(parts))
-		sum  [sha256.Size]byte
-	)
-
+	sums := make([][sha256.Size]byte, len(parts))
 	for i, p := range parts {
-		sum = sha256.Sum256(p)
-		sums[i] = hex.EncodeToString(sum[:])
+		sums[i] = sha256.Sum256(p)
 	}
 
 	return parts, sums, nil

@@ -1,6 +1,7 @@
 package ec
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	iobject "github.com/nspcc-dev/neofs-node/internal/object"
+	"github.com/nspcc-dev/neofs-sdk-go/checksum"
 	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 )
@@ -64,6 +66,13 @@ func getPartInfo(obj object.Object, require bool) (PartInfo, error) {
 
 // FormObjectForECPart forms object for EC part produced from given parent object.
 func FormObjectForECPart(signer neofscrypto.Signer, parent object.Object, part []byte, partInfo PartInfo) (object.Object, error) {
+	return FormObjectForECPartWithHash(signer, parent, part, sha256.Sum256(part), partInfo)
+}
+
+// FormObjectForECPartWithHash is the same as [FormObjectForECPart], but uses
+// given SHA-256 hash of the part (e.g. returned by [Encode]) as the payload
+// checksum instead of calculating it.
+func FormObjectForECPartWithHash(signer neofscrypto.Signer, parent object.Object, part []byte, partHash [sha256.Size]byte, partInfo PartInfo) (object.Object, error) {
 	var obj object.Object
 	obj.SetVersion(parent.Version())
 	obj.SetContainerID(parent.GetContainerID())
@@ -77,7 +86,7 @@ func FormObjectForECPart(signer neofscrypto.Signer, parent object.Object, part [
 
 	obj.SetPayload(part)
 	obj.SetPayloadSize(uint64(len(part)))
-	obj.CalculateAndSetPayloadChecksum()
+	obj.SetPayloadChecksum(checksum.NewSHA256(partHash))
 	err := obj.CalculateAndSetID()
 	if err != nil {
 		return obj, fmt.Errorf("form calculating object ID: %w", err)

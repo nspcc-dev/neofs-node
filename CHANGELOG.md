@@ -8,6 +8,7 @@ Changelog for NeoFS Node
 ### Fixed
 
 ### Changed
+- Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)
 
 ### Removed
 

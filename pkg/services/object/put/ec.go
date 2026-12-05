@@ -1,6 +1,7 @@
 package putsvc
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math"
@@ -126,7 +127,7 @@ func (p *ecProgress) result(partErr []error, minParts uint32) error {
 }
 
 func (t *distributedTarget) formAndSaveObjectForECPart(prog *ecProgress, signer neofscrypto.Signer, obj object.Object, ruleIdx, partIdx int, payloadParts [][]byte, nodeList []netmap.NodeInfo) error {
-	partObj, err := formObjectForECPart(signer, obj, ruleIdx, partIdx, payloadParts)
+	partObj, err := formObjectForECPart(signer, obj, ruleIdx, partIdx, payloadParts, t.encodedECHashes[ruleIdx])
 	if err != nil {
 		return err
 	}
@@ -163,8 +164,8 @@ func (t *distributedTarget) formAndSaveObjectForECPart(prog *ecProgress, signer 
 	return nil
 }
 
-func formObjectForECPart(signer neofscrypto.Signer, obj object.Object, ruleIdx, partIdx int, payloadParts [][]byte) (object.Object, error) {
-	partObj, err := iec.FormObjectForECPart(signer, obj, payloadParts[partIdx], iec.PartInfo{
+func formObjectForECPart(signer neofscrypto.Signer, obj object.Object, ruleIdx, partIdx int, payloadParts [][]byte, payloadHashes [][sha256.Size]byte) (object.Object, error) {
+	partObj, err := iec.FormObjectForECPartWithHash(signer, obj, payloadParts[partIdx], payloadHashes[partIdx], iec.PartInfo{
 		RuleIndex: ruleIdx,
 		Index:     partIdx,
 	})

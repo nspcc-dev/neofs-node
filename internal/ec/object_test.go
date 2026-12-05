@@ -150,6 +150,60 @@ func TestFormObjectForECPart(t *testing.T) {
 	require.Equal(t, partInfo, pi)
 }
 
+func TestFormObjectForECPartWithHash(t *testing.T) {
+	signer := neofscryptotest.Signer()
+	parent := *object.New(cidtest.ID(), usertest.ID())
+	part := testutil.RandByteSlice(32)
+	partInfo := iec.PartInfo{RuleIndex: 1, Index: 2}
+
+	// Not a hash of part: proves that the given one is used as is.
+	var hash [sha256.Size]byte
+	hash[0] = 1
+
+	obj, err := iec.FormObjectForECPartWithHash(signer, parent, part, hash, partInfo)
+	require.NoError(t, err)
+	require.NoError(t, obj.VerifyID())
+	require.Equal(t, part, obj.Payload())
+
+	pcs, ok := obj.PayloadChecksum()
+	require.True(t, ok)
+	require.Equal(t, checksum.NewSHA256(hash), pcs)
+
+	pi, err := iec.GetPartInfo(obj)
+	require.NoError(t, err)
+	require.Equal(t, partInfo, pi)
+
+	// With the real hash, the result is the same as with calculation.
+	obj, err = iec.FormObjectForECPartWithHash(signer, parent, part, sha256.Sum256(part), partInfo)
+	require.NoError(t, err)
+	exp, err := iec.FormObjectForECPart(signer, parent, part, partInfo)
+	require.NoError(t, err)
+	require.Equal(t, exp, obj)
+}
+
+func BenchmarkFormObjectForECPart(b *testing.B) {
+	parent := *object.New(cidtest.ID(), usertest.ID())
+	parts, hashes, err := iec.Encode(iec.Rule{DataPartNum: 4, ParityPartNum: 2}, testutil.RandByteSlice(16<<20))
+	require.NoError(b, err)
+
+	b.Run("calculate hash", func(b *testing.B) {
+		for b.Loop() {
+			for i := range parts {
+				_, err = iec.FormObjectForECPart(nil, parent, parts[i], iec.PartInfo{Index: i})
+				require.NoError(b, err)
+			}
+		}
+	})
+	b.Run("Encode hash", func(b *testing.B) {
+		for b.Loop() {
+			for i := range parts {
+				_, err = iec.FormObjectForECPartWithHash(nil, parent, parts[i], hashes[i], iec.PartInfo{Index: i})
+				require.NoError(b, err)
+			}
+		}
+	})
+}
+
 func TestDecodePartInfoFromAttributes(t *testing.T) {
 	t.Run("missing", func(t *testing.T) {
 		pi, err := iec.DecodePartInfoFromAttributes("", "")
