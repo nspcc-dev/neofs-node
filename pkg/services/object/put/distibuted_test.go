@@ -2,6 +2,7 @@ package putsvc
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -110,7 +111,7 @@ func TestInitialPlacementDiscardsSignaturesFromFailedECRule(t *testing.T) {
 	signer := usertest.User()
 	obj := *object.New(cid.ID{}, signer.ID)
 	obj.SetPayload([]byte("initial EC placement"))
-	parts, _, err := iec.Encode(rule, obj.Payload())
+	parts, hashes, err := iec.Encode(rule, obj.Payload())
 	require.NoError(t, err)
 
 	nodeLists := allocNodes([]uint{3, 3})
@@ -124,6 +125,7 @@ func TestInitialPlacementDiscardsSignaturesFromFailedECRule(t *testing.T) {
 		containerNodes:          mockContainerNodes{sorted: nodeLists, ecRules: rules},
 		ecPart:                  iec.PartInfo{RuleIndex: -1},
 		encodedECParts:          [][][]byte{parts, parts},
+		encodedECHashes:         [][][sha256.Size]byte{hashes, hashes},
 		ecMinPartNums:           []uint32{2, 2},
 		initialPolicy:           &initial,
 		sessionSigner:           signer.RFC6979,

@@ -365,12 +365,14 @@ func TestFormatValidator_Validate_EC(t *testing.T) {
 	}
 }
 
-func encodeHashes(t *testing.T, ecParent *object.Object, creator user.Signer, ecRules []netmap.ECRule, ruleIndex int, ruleHashes []string) {
+func encodeHashes(t *testing.T, ecParent *object.Object, creator user.Signer, ecRules []netmap.ECRule, ruleIndex int, ruleHashes [][sha256.Size]byte) {
 	var hashes []string
 	zeroHash := hex.EncodeToString(make([]byte, sha256.Size))
 	for i, rule := range ecRules {
 		if i == ruleIndex {
-			hashes = slices.Concat(hashes, ruleHashes)
+			for _, h := range ruleHashes {
+				hashes = append(hashes, hex.EncodeToString(h[:]))
+			}
 			continue
 		}
 		numOfParts := rule.DataPartNum() + rule.ParityPartNum()

@@ -3,7 +3,6 @@ package ec_test
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"testing"
 
@@ -30,7 +29,7 @@ func testEncode(t *testing.T, rule iec.Rule, data []byte) {
 
 	for i := range parts {
 		sumCalculated := sha256.Sum256(parts[i])
-		require.Equal(t, hex.EncodeToString(sumCalculated[:]), sums[i])
+		require.Equal(t, sumCalculated, sums[i])
 	}
 
 	res, err := iec.Decode(rule, ln, parts)
@@ -72,9 +71,8 @@ func TestEncode(t *testing.T) {
 					require.EqualValues(t, total, islices.CountNilsInTwoDimSlice(res))
 
 					zeroHash := sha256.Sum256(nil)
-					zeroHashStr := hex.EncodeToString(zeroHash[:])
 					for _, sum := range sums {
-						require.Equal(t, zeroHashStr, sum)
+						require.Equal(t, zeroHash, sum)
 					}
 				}
 				test(t, nil)
