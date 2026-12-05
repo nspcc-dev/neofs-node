@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	"github.com/nspcc-dev/neofs-sdk-go/eacl"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
@@ -316,6 +317,11 @@ func (h *cfg) isPut() bool {
 func (h *cfg) firstObjectParent(first oid.ID) (*object.Object, error) {
 	firstObject, err := h.headerSource.Head(h.ctx, oid.NewAddress(h.cnr, first))
 	if err != nil {
+		if !errors.Is(err, apistatus.Error) {
+			var errInternal apistatus.ServerInternal
+			errInternal.SetMessage(fmt.Sprintf("fetching first object header: %s", err))
+			return nil, errInternal
+		}
 		return nil, fmt.Errorf("fetching first object header: %w", err)
 	}
 	parent := firstObject.Parent()
