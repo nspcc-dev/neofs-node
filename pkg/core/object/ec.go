@@ -12,7 +12,7 @@ import (
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 )
 
-func checkEC(hdr object.Object, rules []netmap.ECRule, blank bool, isParent bool) (bool, error) {
+func (v *FormatValidator) checkEC(hdr object.Object, rules []netmap.ECRule, blank bool, isParent bool) (bool, error) {
 	attrs := hdr.Attributes()
 	var ecAttr string
 	if len(attrs) > 0 {
@@ -70,7 +70,7 @@ func checkEC(hdr object.Object, rules []netmap.ECRule, blank bool, isParent bool
 			return false, errors.New("missing EC attributes in regular object")
 		}
 
-		if err := checkECPart(hdr, rules); err != nil {
+		if err := v.checkECPart(hdr, rules); err != nil {
 			return false, fmt.Errorf("invalid regular EC part object: %w", err)
 		}
 	}
@@ -78,7 +78,7 @@ func checkEC(hdr object.Object, rules []netmap.ECRule, blank bool, isParent bool
 	return ecAttr != "", nil
 }
 
-func checkECPart(part object.Object, rules []netmap.ECRule) error {
+func (v *FormatValidator) checkECPart(part object.Object, rules []netmap.ECRule) error {
 	if part.Signature() != nil {
 		return errors.New("signed EC part")
 	}
@@ -124,6 +124,16 @@ func checkECPart(part object.Object, rules []netmap.ECRule) error {
 
 	parentPldLen := parent.PayloadSize()
 	partPldLen := part.PayloadSize()
+
+	if v.maxObjSizeSrc != nil {
+		maxObjSize := v.maxObjSizeSrc.MaxObjectSize()
+		if maxObjSize == 0 {
+			return errors.New("failed to obtain max object size setting")
+		}
+		if parentPldLen > maxObjSize {
+			return fmt.Errorf("parent payload len %d exceeds max object size %d", parentPldLen, maxObjSize)
+		}
+	}
 
 	if exp := (parentPldLen + uint64(dataPartNum) - 1) / uint64(dataPartNum); exp != partPldLen {
 		return fmt.Errorf("wrong part payload len: expected %d, got %d, parent %d", exp, partPldLen, parentPldLen)

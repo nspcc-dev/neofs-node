@@ -6,6 +6,7 @@ Changelog for NeoFS Node
 ### Added
 
 ### Fixed
+- EC part was accepted for a parent declaring payload size above the network's MaxObjectSize (#4327)
 
 ### Changed
 
