@@ -190,6 +190,7 @@ func WithKeyStorage(v *objutil.KeyStorage) Option {
 func WithMaxSizeSource(v MaxSizeSource) Option {
 	return func(c *cfg) {
 		c.maxSizeSrc = v
+		c.fmtValidatorOpts = append(c.fmtValidatorOpts, objectcore.WithMaxObjectSizeSource(v))
 	}
 }
 

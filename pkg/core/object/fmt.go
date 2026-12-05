@@ -44,6 +44,8 @@ type cfg struct {
 	sv       SplitVerifier
 	tv       TombVerifier
 	sCache   *isessions.ObjectSessionsCache
+
+	maxObjSizeSrc interface{ MaxObjectSize() uint64 }
 }
 
 // DeleteHandler is an interface of delete queue processor.
@@ -219,7 +221,7 @@ func (v *FormatValidator) validate(ctx context.Context, obj *object.Object, unpr
 		return fmt.Errorf("read container by ID=%s: %w", cnrID, err)
 	}
 
-	isEC, err := checkEC(*obj, cnr.PlacementPolicy().ECRules(), unprepared, nestingLevel > 0)
+	isEC, err := v.checkEC(*obj, cnr.PlacementPolicy().ECRules(), unprepared, nestingLevel > 0)
 	if err != nil {
 		return err
 	}
@@ -493,6 +495,16 @@ func WithSplitVerifier(sv SplitVerifier) FormatValidatorOption {
 func WithTombVerifier(tv TombVerifier) FormatValidatorOption {
 	return func(c *cfg) {
 		c.tv = tv
+	}
+}
+
+// WithMaxObjectSizeSource returns option to set the source of the network's
+// maximum object size. If set, EC parts with a parent declaring a larger
+// payload are rejected. MaxObjectSize must return 0 if the value cannot be
+// obtained.
+func WithMaxObjectSizeSource(src interface{ MaxObjectSize() uint64 }) FormatValidatorOption {
+	return func(c *cfg) {
+		c.maxObjSizeSrc = src
 	}
 }
 
