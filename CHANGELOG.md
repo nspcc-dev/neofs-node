@@ -30,6 +30,7 @@ Changelog for NeoFS Node
 - SN's heartbeat could undo `neofs-cli control set-status` given shortly before an epoch change, and `--status maintenance` could be ignored shortly after `--status online` (#4412)
 - SN restarted before the network map showed its last `neofs-cli control set-status --status maintenance` or `online` command could undo the command (#4412)
 - SN left the network map although `neofs-cli control set-status --status online` was given shortly after `--status offline` (#4412)
+- neofs-adm `storage-config` generating SN config with unsupported keys and outdated testnet endpoints (#2401)
 
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)
