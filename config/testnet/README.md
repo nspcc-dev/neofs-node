@@ -34,15 +34,15 @@ Then, make a deposit by transferring GAS to NeoFS contract in N3 Testnet.
 You can provide scripthash in the `data` argument of transfer tx to make a
 deposit to a specified account. Otherwise, deposit is made to the tx sender.
 
-NeoFS contract scripthash in N3 Testnet is `b65d8243ac63983206d17e5221af0653a7266fa1`,
-so the address is `NadZ8YfvkddivcFFkztZgfwxZyKf1acpRF`.
+NeoFS contract scripthash in N3 Testnet is `3c3f4b84773ef0141576e48c3ff60e5078235891`,
+so the address is `NZAUkYbJ1Cb2HrNmwZ1pg9xYHBhm2FgtKV`.
 
 See a deposit example with `neo-go`.
 
 ```
-neo-go wallet nep17 transfer -w wallet.json -r https://rpc01.testnet.n3.nspcc.ru:21331 \
+neo-go wallet nep17 transfer -w wallet.json -r https://rpc.t5.n3.nspcc.ru:20331 \
 --from NXxRAFPqPstaPByndKMHuC8iGcaHgtRY3m \
---to NadZ8YfvkddivcFFkztZgfwxZyKf1acpRF \
+--to NZAUkYbJ1Cb2HrNmwZ1pg9xYHBhm2FgtKV \
 --token GAS \
 --amount 1
 ```
