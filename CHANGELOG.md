@@ -19,6 +19,7 @@ Changelog for NeoFS Node
 - SN in maintenance refused tombstones and locks that a node outside the container sent to it for storage, so objects deleted through such a node could come back (#4426)
 - Policer did not recreate a lost replica while a reserve node of the object was in maintenance and preceded a healthy one (#4412)
 - Object requests were answered 2048 access denied when the node could not read the eACL or a split object header it needs (#4318)
+- Object requests were answered 1028 bad request when the node could not read the container from FS chain (#4321)
 
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)
