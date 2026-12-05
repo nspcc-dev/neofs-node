@@ -2,6 +2,7 @@ package object_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -12,13 +13,17 @@ import (
 	"github.com/nspcc-dev/neofs-node/internal/testutil"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
 	. "github.com/nspcc-dev/neofs-node/pkg/services/object"
+	v2 "github.com/nspcc-dev/neofs-node/pkg/services/object/acl/v2"
 	getsvc "github.com/nspcc-dev/neofs-node/pkg/services/object/get"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/util"
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
+	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	cidtest "github.com/nspcc-dev/neofs-sdk-go/container/id/test"
 	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
+	oidtest "github.com/nspcc-dev/neofs-sdk-go/object/id/test"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
 	iprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
 	"github.com/nspcc-dev/neofs-sdk-go/proto/refs"
@@ -260,6 +265,40 @@ func TestServer_Head_Remote(t *testing.T) {
 			require.True(t, proto.Equal(resp, gotResp))
 		})
 	})
+}
+
+type eACLErrChecker struct {
+	nopACLChecker
+	err error
+}
+
+func (x eACLErrChecker) CheckEACL(context.Context, any, cid.ID, oid.ID, v2.RequestInfo) error {
+	return x.err
+}
+
+func TestServer_Head_EACLCheckFailure(t *testing.T) {
+	signer := usertest.User()
+	addr := oid.NewAddress(cidtest.ID(), oidtest.ID())
+
+	var errInternal apistatus.ServerInternal
+	errInternal.SetMessage("get eACL: connection lost")
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		code uint32
+	}{
+		{name: "internal error", err: errInternal, code: 1024},
+		{name: "other error", err: errors.New("any error"), code: 2048},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := New(nil, nopFSChain{}, nil, nil, signer.ECDSAPrivateKey, nopMetrics{}, eACLErrChecker{err: tc.err}, nopReqInfoExtractor{}, nil, fixedFutureTimeProvider{}, zap.NewNop())
+
+			resp, err := callHead(t, srv, newLocalHeadRequest(t, version.Current(), addr, signer))
+			require.NoError(t, err)
+			require.EqualValues(t, tc.code, resp.GetMetaHeader().GetStatus().GetCode())
+		})
+	}
 }
 
 type headOnlyHandler struct {
