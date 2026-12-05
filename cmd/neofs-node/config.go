@@ -607,9 +607,21 @@ func (c *cfg) policerOpts() []policer.Option {
 
 func (c *cfg) LocalNodeInfo() (netmap.NodeInfo, error) {
 	c.cfgNodeInfo.localInfoLock.RLock()
-	defer c.cfgNodeInfo.localInfoLock.RUnlock()
+	ni := c.cfgNodeInfo.localInfo
+	c.cfgNodeInfo.localInfoLock.RUnlock()
 
-	return c.cfgNodeInfo.localInfo, nil
+	// the stored info keeps the state it was built with, the current one is
+	// tracked separately
+	switch c.cfgNetmap.state.controlNetmapStatus() {
+	case control.NetmapStatus_ONLINE:
+		ni.SetOnline()
+	case control.NetmapStatus_MAINTENANCE:
+		ni.SetMaintenance()
+	default:
+		ni.SetOffline()
+	}
+
+	return ni, nil
 }
 
 // handleLocalNodeInfoFromNetwork rewrites cached node info from the NeoFS network map.

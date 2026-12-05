@@ -6,6 +6,7 @@ Changelog for NeoFS Node
 ### Added
 
 ### Fixed
+- `neofs-cli netmap nodeinfo` (`LocalNodeInfo` RPC) reported `state: offline` for every node (#4412)
 
 ### Changed
 

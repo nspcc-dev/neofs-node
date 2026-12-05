@@ -5,8 +5,10 @@ import (
 	"testing"
 
 	netmapClient "github.com/nspcc-dev/neofs-node/pkg/morph/client/netmap"
+	"github.com/nspcc-dev/neofs-node/pkg/services/control"
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 func TestBuildNetworkInfo(t *testing.T) {
@@ -42,6 +44,32 @@ func TestBuildNetworkInfo(t *testing.T) {
 				decoded.RawNetworkParameter(netmapClient.AccessBoxFeeConfig))
 			require.Nil(t, decoded.RawNetworkParameter("EmptyRaw"))
 			require.Equal(t, []byte("v"), decoded.RawNetworkParameter("NonEmptyRaw"))
+		})
+	}
+}
+
+func TestLocalNodeInfoState(t *testing.T) {
+	for _, tc := range []struct {
+		status control.NetmapStatus
+		check  func(netmap.NodeInfo) bool
+	}{
+		{status: control.NetmapStatus_STATUS_UNDEFINED, check: netmap.NodeInfo.IsOffline},
+		{status: control.NetmapStatus_OFFLINE, check: netmap.NodeInfo.IsOffline},
+		{status: control.NetmapStatus_ONLINE, check: netmap.NodeInfo.IsOnline},
+		{status: control.NetmapStatus_MAINTENANCE, check: netmap.NodeInfo.IsMaintenance},
+	} {
+		t.Run(tc.status.String(), func(t *testing.T) {
+			var c cfg
+			c.cfgNetmap.state = newNetworkState(zap.NewNop(), 0)
+			// as built at start
+			c.cfgNodeInfo.localInfo.SetOffline()
+
+			c.cfgNetmap.state.setControlNetmapStatus(tc.status)
+
+			ni, err := c.LocalNodeInfo()
+			require.NoError(t, err)
+			require.True(t, tc.check(ni))
+			require.True(t, c.cfgNodeInfo.localInfo.IsOffline(), "stored info must stay as it is")
 		})
 	}
 }
