@@ -49,6 +49,10 @@ func (exec *execCtx) processNode(info netmap.NodeInfo) bool {
 				exec.writeCollectedObject()
 			}
 		}
+	case errors.Is(err, apistatus.ErrNodeUnderMaintenance):
+		// says nothing about the object, other nodes may have it
+		exec.status = statusUndefined
+		exec.err = err
 	case errors.Is(err, apistatus.Error) && !errors.Is(err, apistatus.ErrObjectNotFound):
 		exec.status = statusAPIResponse
 		exec.err = err

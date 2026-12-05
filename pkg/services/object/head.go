@@ -26,6 +26,7 @@ func callHead(ctx context.Context, conn *grpc.ClientConn, req any) (mem.BufferSl
 // returns:
 //   - response buffer and object header protobuf without an error on OK
 //   - (nil, nil, [apistatus.ErrObjectNotFound]) on 404 status
+//   - (nil, nil, [apistatus.ErrNodeUnderMaintenance]) on 1027 status
 //   - (buffered response, nil, nil) on other API statuses
 //   - (nil, nil, err) on any transport err
 func getHeaderFromRemoteNode(ctx context.Context, conn *grpc.ClientConn, req mem.Buffer, reqOID oid.ID) (mem.BufferSlice, iprotobuf.BuffersSlice, error) {
@@ -72,6 +73,10 @@ func handleBufferedHeadResponse(buffers mem.BufferSlice, reqOID oid.ID) (iprotob
 
 	if code == protostatus.ObjectNotFound {
 		return iprotobuf.BuffersSlice{}, apistatus.ErrObjectNotFound
+	}
+
+	if code == protostatus.NodeUnderMaintenance {
+		return iprotobuf.BuffersSlice{}, apistatus.ErrNodeUnderMaintenance
 	}
 
 	if code != protostatus.OK {

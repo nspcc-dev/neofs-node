@@ -326,6 +326,36 @@ func TestServer_Get_Remote(t *testing.T) {
 
 		srv := New(handlers, fsChain, nil, nil, signer.ECDSAPrivateKey, &mtrc, aclChecker, reqInfoExt, nil, fixedFutureTimeProvider{}, zap.NewNop())
 
+		newChunkedGetResponses := func(obj object.Object) []*protoobject.GetResponse {
+			objMsg := obj.ProtoMessage()
+			resps := []*protoobject.GetResponse{
+				{
+					Body: &protoobject.GetResponse_Body{
+						ObjectPart: &protoobject.GetResponse_Body_Init_{
+							Init: &protoobject.GetResponse_Body_Init{
+								ObjectId:  objMsg.ObjectId,
+								Signature: objMsg.Signature,
+								Header:    objMsg.Header,
+							},
+						},
+					},
+					MetaHeader:   nestMetaHeader(newBlankMetaHeader(), 5),
+					VerifyHeader: newAnyVerificationHeader(),
+				},
+			}
+			for chunk := range slices.Chunk(obj.Payload(), len(obj.Payload())/9) {
+				resps = append(resps, &protoobject.GetResponse{
+					Body: &protoobject.GetResponse_Body{
+						ObjectPart: &protoobject.GetResponse_Body_Chunk{
+							Chunk: chunk,
+						},
+					},
+					VerifyHeader: newAnyVerificationHeader(),
+				})
+			}
+			return resps
+		}
+
 		t.Run("object", func(t *testing.T) {
 			const payloadLen = 100 << 10
 			obj := *object.New(cnr, signer.ID)
@@ -342,37 +372,7 @@ func TestServer_Get_Remote(t *testing.T) {
 			req.MetaHeader.Ttl = 2
 			signGetRequest(t, req, signer)
 
-			objMsg := obj.ProtoMessage()
-
-			metaHdr := newBlankMetaHeader()
-			metaHdr = nestMetaHeader(metaHdr, 5)
-
-			resps := []*protoobject.GetResponse{
-				{
-					Body: &protoobject.GetResponse_Body{
-						ObjectPart: &protoobject.GetResponse_Body_Init_{
-							Init: &protoobject.GetResponse_Body_Init{
-								ObjectId:  objMsg.ObjectId,
-								Signature: objMsg.Signature,
-								Header:    objMsg.Header,
-							},
-						},
-					},
-					MetaHeader:   metaHdr,
-					VerifyHeader: newAnyVerificationHeader(),
-				},
-			}
-
-			for chunk := range slices.Chunk(obj.Payload(), payloadLen/9) {
-				resps = append(resps, &protoobject.GetResponse{
-					Body: &protoobject.GetResponse_Body{
-						ObjectPart: &protoobject.GetResponse_Body_Chunk{
-							Chunk: chunk,
-						},
-					},
-					VerifyHeader: newAnyVerificationHeader(),
-				})
-			}
+			resps := newChunkedGetResponses(obj)
 
 			mockConns.setConn(nodes[1], newFixedGetResponsesConn(t, resps))
 
@@ -480,11 +480,9 @@ func TestServer_Get_Remote(t *testing.T) {
 		})
 
 		t.Run("empty chunk fallback", func(t *testing.T) {
-			repNodes := make([]netmap.NodeInfo, 3)
-			for i := range repNodes {
-				repNodes[i].SetPublicKey([]byte("rep_ec_pub_" + strconv.Itoa(i)))
-				repNodes[i].SetNetworkEndpoints("localhost:" + strconv.Itoa(9290+i))
-			}
+			repSrv, repNodes, repConns := newREPContainerServer(t, signer.ECDSAPrivateKey, func(svc *getsvc.Service) Handlers {
+				return getOnlyHandler{svc: svc}
+			})
 
 			emptyObj := *object.New(cnr, signer.ID)
 			emptyObj.SetPayloadSize(0)
@@ -506,8 +504,6 @@ func TestServer_Get_Remote(t *testing.T) {
 			}
 
 			var fallbackCalled bool
-			repConns := newMockConnections()
-			repConns.setConn(repNodes[0], emptyRemoteNode{})
 			repConns.setConn(repNodes[1], newFixedGetResponsesConn(t, []*protoobject.GetResponse{
 				initResp,
 				{
@@ -521,18 +517,6 @@ func TestServer_Get_Remote(t *testing.T) {
 				return nil
 			}, []*protoobject.GetResponse{initResp}))
 
-			repFSChain := mockHandlerFSChain{
-				repRules:  []uint{uint(len(repNodes))},
-				nodeLists: [][]netmap.NodeInfo{repNodes},
-				localPub:  repNodes[0].PublicKey(),
-			}
-			repHandler := getsvc.New(&repFSChain,
-				getsvc.WithLocalStorageEngine(newSimpleStorage(t, fsChain)),
-				getsvc.WithClientConstructor(repConns),
-				getsvc.WithKeyStorage(keyStorage),
-			)
-			repSrv := New(getOnlyHandler{svc: repHandler}, fsChain, nil, nil, signer.ECDSAPrivateKey, &mtrc, aclChecker, reqInfoExt, nil, fixedFutureTimeProvider{}, zap.NewNop())
-
 			req := newUnsignedLocalGetRequest(version.Current(), emptyObj.Address())
 			req.MetaHeader.Ttl = 2
 			signGetRequest(t, req, signer)
@@ -541,6 +525,54 @@ func TestServer_Get_Remote(t *testing.T) {
 			require.True(t, fallbackCalled)
 			require.Len(t, gotResps, 1)
 			require.True(t, proto.Equal(initResp, gotResps[0]))
+		})
+
+		t.Run("node under maintenance", func(t *testing.T) {
+			repSrv, repNodes, repConns := newREPContainerServer(t, signer.ECDSAPrivateKey, func(svc *getsvc.Service) Handlers {
+				return getOnlyHandler{svc: svc}
+			})
+
+			maintResp := &protoobject.GetResponse{
+				MetaHeader: &protosession.ResponseMetaHeader{
+					Status: &status.Status{Code: status.NodeUnderMaintenance},
+				},
+			}
+			repConns.setConn(repNodes[1], newFixedGetResponsesConn(t, []*protoobject.GetResponse{maintResp}))
+
+			req := newUnsignedLocalGetRequest(version.Current(), obj.Address())
+			req.MetaHeader.Ttl = 2
+			signGetRequest(t, req, signer)
+
+			t.Run("fallback", func(t *testing.T) {
+				objResps := newChunkedGetResponses(*obj)
+				repConns.setConn(repNodes[2], newFixedGetResponsesConn(t, objResps))
+
+				gotResps := collectGetResponses(t, repSrv, req)
+				require.Equal(t, len(objResps), len(gotResps))
+				require.True(t, slices.EqualFunc(objResps, gotResps, func(resp *protoobject.GetResponse, gotResp *protoobject.GetResponse) bool {
+					return proto.Equal(resp, gotResp)
+				}))
+			})
+
+			t.Run("others not found", func(t *testing.T) {
+				notFoundResp := &protoobject.GetResponse{
+					MetaHeader: &protosession.ResponseMetaHeader{
+						Status: &status.Status{Code: status.ObjectNotFound},
+					},
+				}
+
+				var nextCalled bool
+				repConns.setConn(repNodes[2], newCheckedGetResponsesConn(t, func(*protoobject.GetRequest) error {
+					nextCalled = true
+					return nil
+				}, []*protoobject.GetResponse{notFoundResp}))
+
+				gotResps := collectGetResponses(t, repSrv, req)
+				require.True(t, nextCalled)
+				require.Len(t, gotResps, 1)
+				require.Nil(t, gotResps[0].Body)
+				require.EqualValues(t, status.NodeUnderMaintenance, gotResps[0].GetMetaHeader().GetStatus().GetCode())
+			})
 		})
 	})
 
