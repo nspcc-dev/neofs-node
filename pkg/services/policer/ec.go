@@ -94,9 +94,14 @@ func (p *Policer) processECPartByRule(ctx context.Context, rule iec.Rule, addr o
 			headTimeout = p.getHeadTimeout()
 		}
 
-		callCtx, cancel := context.WithTimeout(ctx, headTimeout)
-		_, err := p.apiConns.headObject(callCtx, nodes[i], addr, true, iec.PartInfo{RuleIndex: -1})
-		cancel()
+		var err error
+		if nodes[i].IsMaintenance() {
+			err = apistatus.ErrNodeUnderMaintenance
+		} else {
+			callCtx, cancel := context.WithTimeout(ctx, headTimeout)
+			_, err = p.apiConns.headObject(callCtx, nodes[i], addr, true, iec.PartInfo{RuleIndex: -1})
+			cancel()
+		}
 
 		if err == nil {
 			p.log.Info("EC part header successfully received from more optimal node, drop",
@@ -225,9 +230,12 @@ headNextPart:
 		for nodeIdx := range iec.NodeSequenceForPart(partIdx, totalParts, len(sortedNodes)) {
 			var hdr object.Object
 			local := p.network.IsLocalNodePublicKey(sortedNodes[nodeIdx].PublicKey())
-			if local {
+			switch {
+			case local:
 				hdr, err = p.localStorage.HeadECPart(ctx, cnr, parent, iec.PartInfo{RuleIndex: ruleIdx, Index: partIdx})
-			} else {
+			case sortedNodes[nodeIdx].IsMaintenance():
+				err = apistatus.ErrNodeUnderMaintenance
+			default:
 				hdr, err = p.headECPart(ctx, headTimeout, sortedNodes[nodeIdx], cnr, parent, ruleIdx, partIdx)
 			}
 			if err == nil {

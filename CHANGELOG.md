@@ -6,6 +6,7 @@ Changelog for NeoFS Node
 ### Added
 
 ### Fixed
+- Policer re-created EC parts of a node in maintenance that did not answer (#4412)
 
 ### Changed
 

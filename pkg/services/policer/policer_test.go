@@ -1104,6 +1104,27 @@ func TestPolicer_Run_EC(t *testing.T) {
 			})
 		})
 
+		t.Run("in netmap", func(t *testing.T) {
+			maintIdx := optimalOrder[len(optimalOrder)-3]
+			maintNodes := slices.Clone(nodes)
+			maintNodes[maintIdx].SetMaintenance()
+
+			errs := slices.Clone(all404)
+			errs[maintIdx] = errors.New("connection refused")
+
+			logBuf := testECCheck(t, rule, localObj, maintNodes, optimalOrder[len(optimalOrder)-1], errs, false, nil)
+			logBuf.AssertContains(testutil.LogEntry{
+				Level: zap.InfoLevel, Message: "failed to receive EC part header from more optimal node due to its maintenance, continue",
+				Fields: map[string]any{"component": "Object Policer", "cid": cnr.String(), "partOID": partOID.String(),
+					"rule": "6/3", "partIdx": json.Number("5"), "node": []any{"localhost:10008", "localhost:10009"}},
+			})
+			logBuf.AssertContains(testutil.LogEntry{
+				Level: zap.InfoLevel, Message: "more optimal node for EC part is under maintenance, hold",
+				Fields: map[string]any{"component": "Object Policer", "cid": cnr.String(), "partOID": partOID.String(),
+					"rule": "6/3", "partIdx": json.Number("5")},
+			})
+		})
+
 		logBuf := testECCheck(t, rule, localObj, nodes, optimalOrder[len(optimalOrder)-1], errs, false, nil)
 		logBuf.AssertContains(testutil.LogEntry{
 			Level: zap.InfoLevel, Message: "failed to receive EC part header from more optimal node due to its maintenance, continue",
@@ -1517,6 +1538,12 @@ func testECCheckWithNetworkAndShortage(t *testing.T, mockNet *mockNetwork, local
 		require.Equal(t, exp, taskV.(replicator.Task))
 	} else {
 		require.Nil(t, taskV)
+	}
+
+	for _, node := range nodes {
+		if node.IsMaintenance() {
+			require.False(t, conns.wasAsked(node), "node under maintenance in netmap must not be asked")
+		}
 	}
 
 	if expRedundant {
@@ -2086,6 +2113,7 @@ type mockAPIConnections struct {
 	lock     sync.RWMutex
 	head     map[connObjectKey]headResult
 	getRange map[rngReq]rngResult
+	asked    map[string]struct{}
 }
 
 func (x *mockAPIConnections) setHeadResult(node netmap.NodeInfo, addrRequested oid.Address, obj object.Object, err error) {
@@ -2111,9 +2139,10 @@ func (x *mockAPIConnections) setRangeResult(node netmap.NodeInfo, addr oid.Addre
 }
 
 func (x *mockAPIConnections) headObject(_ context.Context, node netmap.NodeInfo, addr oid.Address, _ bool, pi iec.PartInfo) (object.Object, error) {
-	x.lock.RLock()
-	defer x.lock.RUnlock()
+	x.lock.Lock()
+	x.asked[string(node.PublicKey())] = struct{}{}
 	v, ok := x.head[newConnKey(node, addr)]
+	x.lock.Unlock()
 	if !ok {
 		return object.Object{}, errors.New("[test] unexpected conn/object accessed")
 	}
@@ -2137,13 +2166,13 @@ func (x *mockAPIConnections) headObject(_ context.Context, node netmap.NodeInfo,
 }
 
 func (x *mockAPIConnections) GetRange(_ context.Context, node netmap.NodeInfo, cID cid.ID, oID oid.ID, off uint64, ln uint64, pi iec.PartInfo) (io.ReadCloser, error) {
-	x.lock.RLock()
-	defer x.lock.RUnlock()
+	x.lock.Lock()
 	v, ok := x.getRange[rngReq{
 		connObjectKey: newConnKey(node, oid.NewAddress(cID, oID)),
 		rule:          uint8(pi.RuleIndex),
 		part:          uint8(pi.Index),
 	}]
+	x.lock.Unlock()
 	if !ok {
 		return nil, errors.New("[test] unexpected object range accessed")
 	}
@@ -2156,10 +2185,18 @@ func (x *mockAPIConnections) GetRange(_ context.Context, node netmap.NodeInfo, c
 	return io.NopCloser(bytes.NewReader(data)), v.err
 }
 
+func (x *mockAPIConnections) wasAsked(node netmap.NodeInfo) bool {
+	x.lock.RLock()
+	defer x.lock.RUnlock()
+	_, ok := x.asked[string(node.PublicKey())]
+	return ok
+}
+
 func newMockAPIConnections() *mockAPIConnections {
 	return &mockAPIConnections{
 		head:     make(map[connObjectKey]headResult),
 		getRange: make(map[rngReq]rngResult),
+		asked:    make(map[string]struct{}),
 	}
 }
 
@@ -2317,4 +2354,55 @@ func TestPolicer_checkECParts_BoundsParentPayloadSizeReadLocally(t *testing.T) {
 		p.checkECParts(context.Background(), cnr, parent, rule, 0, 0, oidtest.ID(), maxParentSz)
 	})
 	lb.AssertContainsMsg(zap.ErrorLevel, "EC parent payload size read locally rejected")
+}
+
+func TestPolicer_checkECParts_MaintenanceInNetmap(t *testing.T) {
+	rule := iec.Rule{DataPartNum: 2, ParityPartNum: 1}
+	parent, ecChain := generateECChain(t, 4<<10, []iec.Rule{rule})
+	parentAddr := parent.Address()
+	cnr := parentAddr.Container()
+	parentOID := parentAddr.Object()
+	parts := ecChain[0]
+
+	nodes := testutil.Nodes(int(rule.DataPartNum + rule.ParityPartNum))
+	nodes[2].SetMaintenance()
+
+	localNode := newTestLocalNode()
+	localNode.setECPartResult(t, parts[0])
+
+	mockNet := newMockNetwork()
+	mockNet.setObjectNodesECResult(cnr, parentOID, [][]netmap.NodeInfo{nodes}, []iec.Rule{rule})
+	mockNet.pubKey = nodes[0].PublicKey()
+
+	conns := newMockAPIConnections()
+	conns.setHeadResult(nodes[1], parentAddr, parts[1], nil)
+	conns.setRangeResult(nodes[1], parentAddr, 0, 1, parts[1].Payload(), nil)
+	conns.setHeadResult(nodes[2], parentAddr, object.Object{}, errors.New("connection refused"))
+	conns.setRangeResult(nodes[2], parentAddr, 0, 2, nil, errors.New("connection refused"))
+
+	r := newTestReplicator(t)
+	r.success = true
+
+	mockM := &mockMetrics{}
+	mockM.SetPolicerConsistency(true)
+
+	l, lb := testutil.NewBufferedLogger(t, zap.DebugLevel)
+	p := New(neofscryptotest.Signer(),
+		WithNetwork(mockNet),
+		WithLogger(l),
+		WithHeadTimeout(time.Second),
+		WithMetrics(mockM),
+	)
+	p.localStorage = localNode
+	p.apiConns = conns
+	p.replicator = r
+
+	maxParentSz := parts[0].PayloadSize() * uint64(rule.DataPartNum)
+	p.checkECParts(context.Background(), cnr, parentOID, rule, 0, 0, parts[0].GetID(), maxParentSz)
+
+	require.Nil(t, r.task.Load())
+	require.False(t, conns.wasAsked(nodes[2]), "node under maintenance in netmap must not be asked")
+	require.False(t, p.hadReplicaShortage.Load())
+	require.True(t, mockM.consistency.Load())
+	lb.AssertNotContainsMsg(zap.InfoLevel, "failed to get EC part header")
 }
