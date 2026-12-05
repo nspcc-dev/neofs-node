@@ -6,6 +6,7 @@ const stateSubsystem = "state"
 
 type stateMetrics struct {
 	healthCheck             prometheus.Gauge
+	netmapStatus            prometheus.GaugeFunc
 	policerConsistencyState prometheus.Gauge
 	policerOptimalPlacement prometheus.Gauge
 	policerCycleCounter     prometheus.Counter
@@ -17,13 +18,24 @@ const (
 	policerModeLabel   = "mode"
 )
 
-func newStateMetrics() stateMetrics {
+func newStateMetrics(netmapStatus func() int32) stateMetrics {
 	return stateMetrics{
 		healthCheck: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: storageNodeNameSpace,
 			Subsystem: stateSubsystem,
 			Name:      "health",
 			Help:      "Current Node state",
+		}),
+		netmapStatus: prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Namespace: storageNodeNameSpace,
+			Subsystem: stateSubsystem,
+			Name:      "netmap_status",
+			Help:      "Current Node status in the network map. 0 for undefined; 1 for online; 2 for offline; 3 for maintenance",
+		}, func() float64 {
+			if netmapStatus == nil {
+				return 0
+			}
+			return float64(netmapStatus())
 		}),
 		policerConsistencyState: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: storageNodeNameSpace,
@@ -54,6 +66,7 @@ func newStateMetrics() stateMetrics {
 
 func (m stateMetrics) register() {
 	prometheus.MustRegister(m.healthCheck)
+	prometheus.MustRegister(m.netmapStatus)
 	prometheus.MustRegister(m.policerConsistencyState)
 	prometheus.MustRegister(m.policerOptimalPlacement)
 	prometheus.MustRegister(m.policerCycleCounter)

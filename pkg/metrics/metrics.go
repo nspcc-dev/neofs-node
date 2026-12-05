@@ -14,7 +14,7 @@ type NodeMetrics struct {
 	epoch prometheus.Gauge
 }
 
-func NewNodeMetrics(version string) *NodeMetrics {
+func NewNodeMetrics(version string, netmapStatus func() int32) *NodeMetrics {
 	registerVersionMetric(storageNodeNameSpace, version)
 
 	objectService := newObjectServiceMetrics()
@@ -23,7 +23,7 @@ func NewNodeMetrics(version string) *NodeMetrics {
 	engine := newEngineMetrics()
 	engine.register()
 
-	state := newStateMetrics()
+	state := newStateMetrics(netmapStatus)
 	state.register()
 
 	writecache := newWritecacheMetrics()
