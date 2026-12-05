@@ -6,6 +6,7 @@ Changelog for NeoFS Node
 ### Added
 
 ### Fixed
+- neofs-adm `storage-config` generating SN config with unsupported keys and outdated testnet endpoints (#2401)
 
 ### Changed
 
