@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -47,14 +48,14 @@ func TestFormatValidator_Validate_EC(t *testing.T) {
 	cnrs.setContainer(cnrID, cnr)
 	cnrs.setContainer(otherCnrID, cnr)
 
-	v := NewFormatValidator(nil, nil, cnrs)
-
 	creator := usertest.User()
 	owner := creator.UserID()
 	otherOwner := usertest.OtherID(owner)
 
 	const parentPldLen = 4 << 10
 	parentPld := testutil.RandByteSlice(parentPldLen)
+
+	v := NewFormatValidator(nil, nil, cnrs, WithMaxObjectSizeSource(testMaxObjectSize(parentPldLen)))
 
 	var parent object.Object
 	parent.SetContainerID(cnrID)
@@ -347,6 +348,46 @@ func TestFormatValidator_Validate_EC(t *testing.T) {
 		}
 	})
 
+	t.Run("parent payload exceeding max object size", func(t *testing.T) {
+		rules := []netmap.ECRule{netmap.NewECRule(3, 1)}
+		var policy netmap.PlacementPolicy
+		policy.SetECRules(rules)
+		var cnr container.Container
+		cnr.SetPlacementPolicy(policy)
+		cnrID := cidtest.ID()
+		cnrs.setContainer(cnrID, cnr)
+
+		const maxObjSize = 64 << 20
+		v := NewFormatValidator(nil, nil, cnrs, WithMaxObjectSizeSource(testMaxObjectSize(maxObjSize)))
+
+		for _, tc := range []struct {
+			parentPldLen uint64
+			partPldLen   uint64
+		}{
+			{parentPldLen: math.MaxUint64, partPldLen: 0}, // expected part len overflows to 0
+			{parentPldLen: math.MaxUint64 - 1, partPldLen: 0},
+			{parentPldLen: maxObjSize + 1, partPldLen: maxObjSize/3 + 1},
+		} {
+			var parent object.Object
+			parent.SetContainerID(cnrID)
+			parent.SetOwner(owner)
+			parent.SetPayloadSize(tc.parentPldLen)
+			h := sha256.Sum256(make([]byte, tc.partPldLen))
+			hs := hex.EncodeToString(h[:])
+			encodeHashes(t, &parent, creator, rules, 0, []string{hs, hs, hs, hs})
+
+			part, err := iec.FormObjectForECPart(creator, parent, make([]byte, tc.partPldLen), iec.PartInfo{RuleIndex: 0, Index: 0})
+			require.NoError(t, err)
+
+			require.EqualError(t, v.Validate(context.Background(), &part, false, true),
+				fmt.Sprintf("invalid regular EC part object: parent payload len %d exceeds max object size %d", tc.parentPldLen, maxObjSize))
+		}
+
+		v = NewFormatValidator(nil, nil, cnrs, WithMaxObjectSizeSource(testMaxObjectSize(0)))
+		require.EqualError(t, v.Validate(context.Background(), &ecParts[0], false, true),
+			"invalid regular EC part object: failed to obtain max object size setting")
+	})
+
 	t.Run("part created by 3rd party", func(t *testing.T) {
 		otherCreator := usertest.User()
 		for i := range parts {
@@ -364,6 +405,10 @@ func TestFormatValidator_Validate_EC(t *testing.T) {
 		require.NoError(t, v.Validate(context.Background(), &ecParts[i], false, true))
 	}
 }
+
+type testMaxObjectSize uint64
+
+func (x testMaxObjectSize) MaxObjectSize() uint64 { return uint64(x) }
 
 func encodeHashes(t *testing.T, ecParent *object.Object, creator user.Signer, ecRules []netmap.ECRule, ruleIndex int, ruleHashes []string) {
 	var hashes []string
