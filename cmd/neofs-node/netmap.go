@@ -127,6 +127,8 @@ func (s *networkState) setNodeInfo(ni *netmap.NodeInfo) {
 // network.
 func (s *networkState) setControlNetmapStatus(st control.NetmapStatus) {
 	s.controlNetStatus.Store(st)
+
+	s.metrics.SetNetmapStatus(int32(st))
 }
 
 func (s *networkState) controlNetmapStatus() (res control.NetmapStatus) {

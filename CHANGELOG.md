@@ -4,6 +4,7 @@ Changelog for NeoFS Node
 ## [Unreleased]
 
 ### Added
+- SN `netmap_status` metric with the node status in the network map (#4384)
 
 ### Fixed
 
