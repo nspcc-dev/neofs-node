@@ -6,6 +6,7 @@ Changelog for NeoFS Node
 ### Added
 
 ### Fixed
+- Object requests were answered 1028 bad request when the node could not read the container from FS chain (#4321)
 
 ### Changed
 

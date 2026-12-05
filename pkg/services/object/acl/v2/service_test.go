@@ -2,6 +2,7 @@ package v2_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -63,9 +64,13 @@ func (mockTimeProvider) Now() time.Time {
 
 type mockContainers struct {
 	cnrs map[cid.ID]container.Container
+	err  error
 }
 
 func (x *mockContainers) Get(id cid.ID) (container.Container, error) {
+	if x.err != nil {
+		return container.Container{}, x.err
+	}
 	cnr, ok := x.cnrs[id]
 	if !ok {
 		return container.Container{}, apistatus.ErrContainerNotFound
@@ -75,6 +80,7 @@ func (x *mockContainers) Get(id cid.ID) (container.Container, error) {
 
 type mockNetmapper struct {
 	curEpoch uint64
+	inCnrErr error
 }
 
 func (x *mockNetmapper) GetNetMapByEpoch(uint64) (*netmap.NetMap, error) {
@@ -94,7 +100,7 @@ func (x *mockNetmapper) NetMap() (*netmap.NetMap, error) {
 }
 
 func (x *mockNetmapper) ServerInContainer(cid.ID) (bool, error) {
-	return false, nil
+	return false, x.inCnrErr
 }
 
 func (x *mockNetmapper) GetEpochBlock(uint64) (uint32, error) {
@@ -266,5 +272,90 @@ func TestService_PutRequestToInfo_BearerTokenIssuer(t *testing.T) {
 		require.NoError(t, err)
 
 		return req
+	})
+}
+
+func TestService_RequestToInfo_ContainerReadFailure(t *testing.T) {
+	cnrID := cidtest.ID()
+	sender := usertest.User()
+	addr := &refs.Address{ContainerId: cnrID.ProtoMessage(), ObjectId: oidtest.ID().ProtoMessage()}
+
+	var cnrs mockContainers
+	var nm mockNetmapper
+	svc := aclsvc.New(new(mockFSChain),
+		isessions.NewObjectSessionsCache(1),
+		aclsvc.WithContainerSource(&cnrs),
+		aclsvc.WithNetmapper(&nm),
+		aclsvc.WithIRFetcher(new(mockIR)),
+		aclsvc.WithTimeProvider(new(mockTimeProvider)),
+	)
+
+	ctx := context.Background()
+	put := func() error {
+		init := &protoobject.PutRequest_Body_Init{Header: &protoobject.Header{
+			ContainerId: cnrID.ProtoMessage(),
+			OwnerId:     sender.ID.ProtoMessage(),
+		}}
+		req := &protoobject.PutRequest{Body: &protoobject.PutRequest_Body{
+			ObjectPart: &protoobject.PutRequest_Body_Init_{Init: init},
+		}}
+		var err error
+		req.VerifyHeader, err = neofscrypto.SignRequestWithBuffer(sender, req, nil)
+		require.NoError(t, err)
+		_, _, err = svc.PutRequestToInfo(ctx, req, init, cnrID, acl.OpObjectPut, common.RequestTokens{})
+		return err
+	}
+	for _, tc := range []struct {
+		name string
+		exec func() error
+	}{
+		{name: "HEAD", exec: func() error {
+			req := &protoobject.HeadRequest{Body: &protoobject.HeadRequest_Body{Address: addr}}
+			var err error
+			req.VerifyHeader, err = neofscrypto.SignRequestWithBuffer(sender, req, nil)
+			require.NoError(t, err)
+			_, err = svc.HeadRequestToInfo(ctx, req, cnrID, common.RequestTokens{})
+			return err
+		}},
+		{name: "GET", exec: func() error {
+			req := &protoobject.GetRequest{Body: &protoobject.GetRequest_Body{Address: addr}}
+			var err error
+			req.VerifyHeader, err = neofscrypto.SignRequestWithBuffer(sender, req, nil)
+			require.NoError(t, err)
+			_, err = svc.GetRequestToInfo(ctx, req, cnrID, common.RequestTokens{})
+			return err
+		}},
+		{name: "SEARCH", exec: func() error {
+			req := &protoobject.SearchV2Request{Body: &protoobject.SearchV2Request_Body{ContainerId: cnrID.ProtoMessage()}}
+			var err error
+			req.VerifyHeader, err = neofscrypto.SignRequestWithBuffer(sender, req, nil)
+			require.NoError(t, err)
+			_, err = svc.SearchV2RequestToInfo(ctx, req, cnrID, common.RequestTokens{})
+			return err
+		}},
+		{name: "DELETE", exec: func() error {
+			req := &protoobject.DeleteRequest{Body: &protoobject.DeleteRequest_Body{Address: addr}}
+			var err error
+			req.VerifyHeader, err = neofscrypto.SignRequestWithBuffer(sender, req, nil)
+			require.NoError(t, err)
+			_, err = svc.DeleteRequestToInfo(ctx, req, cnrID, common.RequestTokens{})
+			return err
+		}},
+		{name: "PUT", exec: put},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cnrs.err = errors.New("could not perform test invocation (getRevisionedInfo): connection lost")
+			err := tc.exec()
+			require.ErrorIs(t, err, apistatus.ErrServerInternal)
+			require.ErrorContains(t, err, "getRevisionedInfo")
+
+			cnrs.err = nil
+			require.ErrorIs(t, tc.exec(), apistatus.ErrContainerNotFound)
+		})
+	}
+
+	t.Run("PUT node in container", func(t *testing.T) {
+		nm.inCnrErr = errors.New("connection lost")
+		require.ErrorIs(t, put(), apistatus.ErrServerInternal)
 	})
 }
