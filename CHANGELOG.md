@@ -6,6 +6,7 @@ Changelog for NeoFS Node
 ### Added
 
 ### Fixed
+- SN dropped out of the network map a few epochs after it was set online again from offline with `neofs-cli control set-status` (#4412)
 
 ### Changed
 

@@ -439,6 +439,7 @@ func (c *cfg) SetNetmapStatus(st control.NetmapStatus) error {
 		if st != control.NetmapStatus_ONLINE {
 			return errors.New("can't add non-online node to map")
 		}
+		c.cfgNetmap.reBoostrapTurnedOff.Store(false)
 		return c.bootstrapOnline()
 	}
 
