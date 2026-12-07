@@ -22,6 +22,8 @@ type Config struct {
 
 	Control Control `mapstructure:"control"`
 
+	SecretSharing SecretSharing `mapstructure:"secret_sharing"`
+
 	Node Node `mapstructure:"node"`
 
 	Timers Timers `mapstructure:"timers"`
@@ -108,6 +110,11 @@ type Settlement struct {
 type Experimental struct {
 	ChainMetaData Metadata `mapstructure:"chain_meta_data"`
 	AllowEC       bool     `mapstructure:"allow_ec"`
+}
+
+// SecretSharing configures this IR's optional FS-chain share responder.
+type SecretSharing struct {
+	ParticipantFile string `mapstructure:"participant_file"`
 }
 
 // Metadata configures metadata chain.

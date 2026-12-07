@@ -135,6 +135,11 @@ control:
   grpc:
     endpoint: localhost:8090  # Endpoint that is listened by the control service; disabled by default
 
+# Optional threshold share responder. Requests and encrypted responses use the FS chain.
+# Before starting the IR, register its single wallet account at its share index and fund it with GAS.
+secret_sharing:
+  participant_file: /etc/neofs/secret-sharing.json # Private JSON with RPC.Contract, Committee and one Share.
+
 node:
   persistent_state:
     path: .neofs-ir-state # Path to application state file

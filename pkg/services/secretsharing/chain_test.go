@@ -1,0 +1,87 @@
+package secretsharing
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nspcc-dev/neo-go/pkg/neotest"
+	"github.com/nspcc-dev/neo-go/pkg/rpcclient"
+	"github.com/nspcc-dev/neo-go/pkg/rpcclient/invoker"
+	contractrpc "github.com/nspcc-dev/neofs-contract/rpc/secretsharing"
+	"github.com/nspcc-dev/neofs-node/internal/testutil/secretsharingtest"
+	"github.com/stretchr/testify/require"
+)
+
+func TestRecoveryClientHeaders(t *testing.T) {
+	_, svc, _, chain := secretsharingtest.NewChain(t, "shares.neofs")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ws, err := rpcclient.NewWS(ctx, strings.Replace(chain.Endpoint, "http://", "ws://", 1)+"/ws", rpcclient.WSOptions{})
+	require.NoError(t, err)
+	t.Cleanup(ws.Close)
+	require.NoError(t, ws.Init())
+	client, err := NewRecoveryClient(ws)
+	require.NoError(t, err)
+
+	first, _ := client.blockState()
+	second, _ := client.blockState()
+	svc.AddBlockCheckHalt(t)
+	for _, next := range []<-chan struct{}{first, second} {
+		select {
+		case <-next:
+		case <-ctx.Done():
+			t.Fatal("new header did not wake all waiters")
+		}
+	}
+	next, timestamp := client.blockState()
+	require.Equal(t, svc.TopBlock(t).Timestamp, timestamp)
+	select {
+	case <-next:
+		t.Fatal("the next block has not arrived")
+	default:
+	}
+
+	ws.Close()
+	select {
+	case <-client.Done():
+	case <-ctx.Done():
+		t.Fatal("disconnect did not close the subscription")
+	}
+}
+
+func TestSecretSharingRPC(t *testing.T) {
+	const secretGroup = "secretgroup.neofs"
+	nns, svc, issuer, chain := secretsharingtest.NewChain(t, secretGroup)
+	client, err := rpcclient.New(t.Context(), chain.Endpoint, rpcclient.Options{})
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+	expires := int64(nns.TopBlock(t).Timestamp) + 60_000
+	b := nns.NewAccount(t).(neotest.SingleSigner).Account().PrivateKey()
+	nonce, id := NewRecordID(issuer.ScriptHash())
+	ciphertext, capsule, committee := []byte{1}, []byte{2}, [32]byte{3}
+	svc.CommitteeInvoker(svc.Hash).Invoke(t, nil, "registerCommittee", committee[:], []any{issuer.ScriptHash(), svc.Validator.ScriptHash()})
+	svc.WithSigners(issuer).Invoke(t, nil, "createThreshold", nonce[:], issuer.ScriptHash(), secretGroup, expires, ciphertext, capsule, committee[:])
+	reader := contractrpc.NewReader(invoker.New(client, nil), chain.Contract)
+	_, err = reader.GetThresholdRecord(id[:], b.PublicKey())
+	require.ErrorContains(t, err, "recipient is not a member")
+	nns.Invoke(t, nil, "addNeoRecord", secretGroup, b.GetScriptHash())
+	record, err := reader.GetThresholdRecord(id[:], b.PublicKey())
+	require.NoError(t, err)
+	require.Equal(t, contractrpc.ThresholdRecord{
+		Ciphertext: ciphertext, Capsule: capsule, Committee: committee, Issuer: issuer.ScriptHash(), Group: secretGroup,
+	}, record)
+	require.NoError(t, AuthorizeOnChain(t.Context(), client, chain.Contract, id, b.PublicKey(), issuer.ScriptHash(), secretGroup))
+	require.ErrorIs(t, AuthorizeOnChain(t.Context(), client, chain.Contract, id, b.PublicKey(), issuer.ScriptHash(), "wrong.neofs"), ErrRecordAccessDenied)
+	require.Empty(t, svc.Chain.GetMemPool().GetVerifiedTransactions(), "authorization alone does not submit a request")
+
+	missingContract := chain.Contract
+	missingContract[0] ^= 1
+	require.ErrorContains(t, AuthorizeOnChain(t.Context(), client, missingContract, id, b.PublicKey(), issuer.ScriptHash(), secretGroup), "not found")
+
+	nns.Invoke(t, nil, "deleteNeoRecord", secretGroup, b.GetScriptHash())
+	_, err = reader.GetThresholdRecord(id[:], b.PublicKey())
+	require.ErrorContains(t, err, "recipient is not a member")
+	require.ErrorIs(t, AuthorizeOnChain(t.Context(), client, chain.Contract, id, b.PublicKey(), issuer.ScriptHash(), secretGroup), ErrRecordAccessDenied)
+}
