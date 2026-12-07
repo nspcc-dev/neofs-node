@@ -16,6 +16,8 @@ Each mode is characterized by two important properties:
 | `degraded-read-only` | Same as `degraded`, but with only read operations allowed. This mode is used during SSD replacement and/or when the metabase error counter exceeds threshold.                                                                                                                                                                                   |
 | `disabled`           | Currently used only in config file to temporarily disable a shard.                                                                                                                                                                                                                                                                              |
 
+Shard modes can be changed at runtime via [`neofs-cli control shards set-mode`](./cli-commands/neofs-cli_control_shards_set-mode.md) using the local [control service](./control-service.md).
+
 ## Transition order
 
 Because each shard consists of multiple components changing its mode is not an atomic operation.

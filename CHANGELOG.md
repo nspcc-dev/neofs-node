@@ -4,6 +4,7 @@ Changelog for NeoFS Node
 ## [Unreleased]
 
 ### Added
+- Control service documentation (`docs/control-service.md`) highlighting local-only usage (#4421)
 
 ### Fixed
 

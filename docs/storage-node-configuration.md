@@ -30,6 +30,11 @@ There are some custom types used for brevity:
 
 
 # `control` section
+
+The control service **must only bind to a local loopback interface**
+(`localhost` / `127.0.0.1`); see [control-service.md](./control-service.md) for
+its security boundaries and usage.
+
 ```yaml
 control:
   authorized_keys:
@@ -38,10 +43,10 @@ control:
   grpc:
     endpoint: 127.0.0.1:8090
 ```
-| Parameter         | Type           | Default value | Description                                                                                                                                                                                |
-|-------------------|----------------|---------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `authorized_keys` | `[]public key` | empty         | List of public keys which are used to authorize requests to the control service.                                                                                                           |
-| `grpc.endpoint`   | `string`       | empty         | Address that control service listener binds to.                                                                                                                                            |
+| Parameter         | Type           | Default value | Description                                                                                                                                        |
+|-------------------|----------------|---------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
+| `authorized_keys` | `[]public key` | empty         | List of additional public keys authorized to use the control service. The node's own public key is always authorized even when this list is empty. |
+| `grpc.endpoint`   | `string`       | empty         | Local loopback address that the control service listener binds to (disabled when empty).                                                           |
 
 # `grpc` section
 ```yaml
@@ -62,7 +67,7 @@ element.
 |-------------------|-------------------------------|---------------|-------------------------------------------------------------------------------------------------------------------------------|
 | `endpoint`        | `string`                      | empty         | Address that service listener binds to.                                                                                       |
 | `conn_limit`      | `int`                         |               | Connection limits. Exceeding connection will not be declined, just blocked before active number decreases or client timeouts. |
-| `tls`             | [TLS config](#tls-subsection) |               | Address that control service listener binds to.                                                                               |
+| `tls`             | [TLS config](#tls-subsection) |               | TLS configuration for the gRPC listener.                                                                                      |
 
 ## `tls` subsection
 
@@ -79,7 +84,7 @@ handshake, so their rotation does not require restarting the node.
 
 | Parameter     | Type     | Default value | Description                                                                                                              |
 |---------------|----------|---------------|--------------------------------------------------------------------------------------------------------------------------|
-| `enabled`     | `bool`   | `false`       | Address that control service listener binds to.                                                                          |
+| `enabled`     | `bool`   | `false`       | Flag to enable TLS for the gRPC listener.                                                                                |
 | `certificate` | `string` |               | Path to the TLS certificate issued for the node key from the wallet. An empty value generates a self-signed certificate. |
 
 # `pprof` section

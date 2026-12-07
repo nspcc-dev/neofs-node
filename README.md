@@ -95,7 +95,7 @@ information about it.
 Both neofs-cli and neofs-adm can take configuration file as a parameter to
 simplify working with the same network/wallet. See
 [cli.yaml](config/example/cli.yaml) for an example of what this config may look
-like. Control service-specific configuration examples are
+like. Configuration examples for the [control service](docs/control-service.md) are
 [ir-control.yaml](config/example/ir-control.yaml) and
 [node-control.yaml](config/example/node-control.yaml) for IR and SN nodes
 respectively.
@@ -113,6 +113,9 @@ restart.
 
 See [docs/storage-node-configuration.md](docs/storage-node-configuration.md)
 on how to configure a storage node.
+
+See [docs/control-service.md](docs/control-service.md) on how to configure and
+safely use the local control service.
 
 ### Example configurations
 

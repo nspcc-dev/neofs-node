@@ -13,7 +13,7 @@ the procedure for turning on and off the MM.
 To globally notify the network about the start of maintenance procedures, the node
 MAY set the corresponding state in the network map.
 
-To switch the node to MM, exec:
+To switch the node to MM via the local [control service](./control-service.md), exec:
 ```shell
 $ neofs-cli control set-status --status maintenance
 ```
