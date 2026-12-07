@@ -6,6 +6,7 @@ require (
 	github.com/cenkalti/backoff/v4 v4.3.0
 	github.com/cheggaaa/pb/v3 v3.2.1
 	github.com/chzyer/readline v1.5.1
+	github.com/drand/kyber v1.3.2
 	github.com/flynn-archive/go-shlex v0.0.0-20150515145356-3f9db97f8568
 	github.com/google/uuid v1.6.0
 	github.com/hashicorp/golang-lru/v2 v2.0.7
@@ -19,11 +20,12 @@ require (
 	github.com/nspcc-dev/locode-db v0.9.0
 	github.com/nspcc-dev/neo-go v0.123.0
 	github.com/nspcc-dev/neofs-api-go/v2 v2.14.1-0.20240827150555-5ce597aa14ea
-	github.com/nspcc-dev/neofs-contract v0.29.1-0.20261204155104-1ecb191ff06f
+	github.com/nspcc-dev/neofs-contract v0.29.1-0.20261216195444-06250f412db2
 	github.com/nspcc-dev/neofs-sdk-go v1.0.0-rc.25.0.20261209201505-3036f814e519
 	github.com/nspcc-dev/tzhash v1.8.4
 	github.com/panjf2000/ants/v2 v2.12.1
 	github.com/prometheus/client_golang v1.24.1
+	github.com/smartcontractkit/tdh2/go/tdh2 v0.0.0-20261027151749-70e716112dd3
 	github.com/spf13/cast v1.10.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10

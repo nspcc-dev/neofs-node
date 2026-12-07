@@ -135,6 +135,10 @@ control:
   grpc:
     endpoint: localhost:8090  # Local-only endpoint (disabled by default; see docs/control-service.md)
 
+# To enable the share responder, register the IR single account at its share index.
+secret_sharing:
+  participant_file: /etc/neofs/secret-sharing.json # Path to the private share and committee configuration.
+
 node:
   persistent_state:
     path: .neofs-ir-state # Path to application state file
