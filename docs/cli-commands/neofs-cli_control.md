@@ -1,10 +1,10 @@
 ## neofs-cli control
 
-Operations with storage node
+Operations with NeoFS node
 
 ### Synopsis
 
-Operations with storage node
+Operations with NeoFS node
 
 ### Options
 

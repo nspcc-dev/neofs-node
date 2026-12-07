@@ -31,7 +31,7 @@ neofs-cli [flags]
 * [neofs-cli bearer](neofs-cli_bearer.md)	 - Operations with bearer token
 * [neofs-cli completion](neofs-cli_completion.md)	 - Generate completion script
 * [neofs-cli container](neofs-cli_container.md)	 - Operations with containers
-* [neofs-cli control](neofs-cli_control.md)	 - Operations with storage node
+* [neofs-cli control](neofs-cli_control.md)	 - Operations with NeoFS node
 * [neofs-cli gendoc](neofs-cli_gendoc.md)	 - Generate documentation for this command
 * [neofs-cli netmap](neofs-cli_netmap.md)	 - Operations with Network Map
 * [neofs-cli object](neofs-cli_object.md)	 - Operations with Objects

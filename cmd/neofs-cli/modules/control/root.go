@@ -8,8 +8,8 @@ import (
 
 var Cmd = &cobra.Command{
 	Use:   "control",
-	Short: "Operations with storage node",
-	Long:  `Operations with storage node`,
+	Short: "Operations with NeoFS node",
+	Long:  `Operations with NeoFS node`,
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
 		ff := cmd.Flags()
 
@@ -23,7 +23,7 @@ var Cmd = &cobra.Command{
 const (
 	controlRPC        = "endpoint"
 	controlRPCDefault = ""
-	controlRPCUsage   = "Remote node control address"
+	controlRPCUsage   = "Local node control address"
 )
 
 func init() {

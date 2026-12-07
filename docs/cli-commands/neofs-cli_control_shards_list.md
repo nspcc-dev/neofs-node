@@ -14,7 +14,7 @@ neofs-cli control shards list [flags]
 
 ```
       --address string     Address of wallet account
-      --endpoint string    Remote node control address
+      --endpoint string    Local node control address
   -h, --help               help for list
       --json               Print shard info as a JSON array
   -t, --timeout duration   Timeout for the operation (default 15s)

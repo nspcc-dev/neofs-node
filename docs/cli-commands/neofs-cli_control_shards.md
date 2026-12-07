@@ -21,7 +21,7 @@ Operations with storage node's shards
 
 ### SEE ALSO
 
-* [neofs-cli control](neofs-cli_control.md)	 - Operations with storage node
+* [neofs-cli control](neofs-cli_control.md)	 - Operations with NeoFS node
 * [neofs-cli control shards dump](neofs-cli_control_shards_dump.md)	 - Dump objects from shard
 * [neofs-cli control shards evacuate](neofs-cli_control_shards_evacuate.md)	 - Evacuate objects from shard
 * [neofs-cli control shards flush-cache](neofs-cli_control_shards_flush-cache.md)	 - Flush objects from the write-cache to the main storage

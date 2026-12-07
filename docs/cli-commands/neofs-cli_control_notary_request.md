@@ -17,7 +17,7 @@ neofs-cli control notary request [flags]
 
 ```
       --address string     Address of wallet account
-      --endpoint string    Remote node control address
+      --endpoint string    Local node control address
   -h, --help               help for request
       --method string      Requested method
   -t, --timeout duration   Timeout for the operation (default 15s)
