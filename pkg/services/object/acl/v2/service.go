@@ -406,9 +406,7 @@ func (b Service) decodeAndVerifyBearerTokenCommon(m *protoacl.BearerToken, mb []
 
 	currentEpoch, err := b.nm.Epoch()
 	if err != nil {
-		var errInternal apistatus.ServerInternal
-		errInternal.SetMessage(fmt.Sprintf("get current epoch: %s", err))
-		return token, errInternal
+		return token, serverInternalError("get current epoch", err)
 	}
 	if !token.ValidAt(currentEpoch) {
 		var errAccessDenied apistatus.ObjectAccessDenied
@@ -484,7 +482,7 @@ var ErrSkipRequest = errors.New("skip request")
 func (b Service) PutRequestToInfo(ctx context.Context, request *protoobject.PutRequest, initPart *protoobject.PutRequest_Body_Init, cnr cid.ID, op acl.Op, tokens common.RequestTokens) (RequestInfo, user.ID, error) {
 	inContainer, err := b.nm.ServerInContainer(cnr)
 	if err != nil {
-		return RequestInfo{}, user.ID{}, fmt.Errorf("checking if node in container: %w", err)
+		return RequestInfo{}, user.ID{}, serverInternalError("checking if node in container", err)
 	}
 
 	header := initPart.Header
@@ -527,6 +525,18 @@ func (b Service) PutRequestToInfo(ctx context.Context, request *protoobject.PutR
 	return reqInfo, idOwner, nil
 }
 
+// serverInternalError returns a failure to read the data needed to serve a
+// request as [apistatus.ServerInternal], so that object handlers do not report
+// it as a bad request. Status errors keep their status.
+func serverInternalError(action string, err error) error {
+	if errors.Is(err, apistatus.Error) {
+		return fmt.Errorf("%s: %w", action, err)
+	}
+	var errInternal apistatus.ServerInternal
+	errInternal.SetMessage(fmt.Sprintf("%s: %s", action, err))
+	return errInternal
+}
+
 func (b Service) findRequestInfo(ctx context.Context, req interface {
 	GetMetaHeader() *protosession.RequestMetaHeader
 	GetVerifyHeader() *protosession.RequestVerificationHeader
@@ -539,7 +549,7 @@ func (b Service) findRequestInfo(ctx context.Context, req interface {
 
 	cnr, err := b.containers.Get(idCnr)
 	if err != nil {
-		return info, err
+		return info, serverInternalError("get container", err)
 	}
 
 	if tokens.Bearer != nil {
