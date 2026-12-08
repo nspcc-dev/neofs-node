@@ -153,6 +153,11 @@ func restoreContainers(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("invalid filename: %w", err)
 	}
 
+	requested, err := getCIDs(cmd)
+	if err != nil {
+		return err
+	}
+
 	wCtx, err := newInitializeContext(cmd, viper.GetViper())
 	if err != nil {
 		return err
@@ -177,11 +182,6 @@ func restoreContainers(cmd *cobra.Command, _ []string) error {
 	err = json.Unmarshal(data, &containers)
 	if err != nil {
 		return fmt.Errorf("can't parse dump file: %w", err)
-	}
-
-	requested, err := getCIDs(cmd)
-	if err != nil {
-		return err
 	}
 
 	var id cid.ID
@@ -353,6 +353,9 @@ func getCIDs(cmd *cobra.Command) (map[cid.ID]struct{}, error) {
 	rawIDs, err := cmd.Flags().GetStringSlice(containerIDsFlag)
 	if err != nil {
 		return nil, err
+	}
+	if len(rawIDs) == 0 {
+		return nil, fmt.Errorf("flag --%s must not be empty", containerIDsFlag)
 	}
 	var id cid.ID
 	res := make(map[cid.ID]struct{}, len(rawIDs))

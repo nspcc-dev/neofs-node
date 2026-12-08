@@ -8,6 +8,7 @@ Changelog for NeoFS Node
 
 ### Fixed
 - `blobstor.allow_depth_change` set in `storage.shard_defaults` was ignored (#4400)
+- CLI commands in `neofs-cli`, `neofs-adm`, and `neofs-lancet` accepted empty values (`--flag ""`) for required and one-of-required slice/array flags instead of failing before execution (#2879)
 
 ### Changed
 
