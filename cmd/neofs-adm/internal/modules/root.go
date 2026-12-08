@@ -3,6 +3,7 @@ package modules
 import (
 	"os"
 
+	"github.com/nspcc-dev/neofs-node/cmd/internal/cmdflags"
 	"github.com/nspcc-dev/neofs-node/cmd/neofs-adm/internal/modules/config"
 	"github.com/nspcc-dev/neofs-node/cmd/neofs-adm/internal/modules/fschain"
 	"github.com/nspcc-dev/neofs-node/cmd/neofs-adm/internal/modules/mainchain"
@@ -46,6 +47,8 @@ func init() {
 
 	rootCmd.AddCommand(autocomplete.Command("neofs-adm"))
 	rootCmd.AddCommand(gendoc.Command(rootCmd))
+
+	cmdflags.WrapRequiredSliceFlags(rootCmd)
 }
 
 func Execute() error {

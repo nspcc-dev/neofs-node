@@ -38,8 +38,8 @@ func initObjectDeleteCmd() {
 	flags.StringSlice(commonflags.SessionSubjectNNSFlag, nil, commonflags.SessionSubjectNNSFlagUsage)
 	flags.Uint64(commonflags.ContainerRevisionFlag, 0, commonflags.ContainerRevisionFlagUsage)
 
-	_ = objectDelCmd.MarkFlagRequired(commonflags.CIDFlag)
-	_ = objectDelCmd.MarkFlagRequired(commonflags.OIDFlag)
+	objectDelCmd.MarkFlagsOneRequired(commonflags.CIDFlag, binaryFlag)
+	objectDelCmd.MarkFlagsOneRequired(commonflags.OIDFlag, binaryFlag)
 }
 
 func deleteObject(cmd *cobra.Command, _ []string) error {

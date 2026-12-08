@@ -172,8 +172,9 @@ func getShardIDList(cmd *cobra.Command) ([][]byte, error) {
 	}
 
 	sidList, _ := cmd.Flags().GetStringSlice(shardIDFlag)
-	// if shardAllFlag is unset, shardIDFlag flag presence is guaranteed by
-	// MarkFlagsOneRequired
+	if len(sidList) == 0 {
+		return nil, fmt.Errorf("either --%s or --%s flag must be provided", shardIDFlag, shardAllFlag)
+	}
 
 	// We can sort the ID list and perform this check without additional allocations,
 	// but preserving the user order is a nice thing to have.

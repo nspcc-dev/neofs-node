@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/nspcc-dev/neofs-node/cmd/internal/cmderr"
+	"github.com/nspcc-dev/neofs-node/cmd/internal/cmdflags"
 	"github.com/nspcc-dev/neofs-node/cmd/neofs-cli/internal/common"
 	"github.com/nspcc-dev/neofs-node/cmd/neofs-cli/internal/commonflags"
 	accountingCli "github.com/nspcc-dev/neofs-node/cmd/neofs-cli/modules/accounting"
@@ -84,6 +85,8 @@ func init() {
 	rootCmd.AddCommand(containerCli.Cmd)
 	rootCmd.AddCommand(request.Cmd)
 	rootCmd.AddCommand(gendoc.Command(rootCmd))
+
+	cmdflags.WrapRequiredSliceFlags(rootCmd)
 }
 
 func entryPoint(cmd *cobra.Command, _ []string) error {

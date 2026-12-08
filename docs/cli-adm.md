@@ -88,11 +88,11 @@ credentials:     # passwords for consensus node / alphabet wallets
 If a network has to be redeployed, these commands will migrate all container meta
 info. These commands **do not migrate actual objects**.
 
-- `dump-containers` saves all containers and metadata registered in the container
-  contract to a file.
+- `dump-containers` saves containers specified via `--cid` and their metadata
+  registered in the container contract to a file.
 
-- `restore-containers` restores previously saved containers by their repeated registration in
- the container contract.
+- `restore-containers` restores previously saved containers specified via `--cid`
+  by their repeated registration in the container contract.
 
 - `list-containers` output all containers ids.
 

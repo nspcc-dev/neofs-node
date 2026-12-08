@@ -4,6 +4,7 @@ import (
 	"os"
 
 	"github.com/nspcc-dev/neofs-node/cmd/internal/cmderr"
+	"github.com/nspcc-dev/neofs-node/cmd/internal/cmdflags"
 	"github.com/nspcc-dev/neofs-node/cmd/neofs-lancet/internal/fstree"
 	"github.com/nspcc-dev/neofs-node/cmd/neofs-lancet/internal/meta"
 	"github.com/nspcc-dev/neofs-node/cmd/neofs-lancet/internal/object"
@@ -44,6 +45,8 @@ func init() {
 		fstree.Root,
 		gendoc.Command(command),
 	)
+
+	cmdflags.WrapRequiredSliceFlags(command)
 }
 
 func main() {

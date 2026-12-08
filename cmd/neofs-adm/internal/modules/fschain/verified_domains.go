@@ -78,6 +78,9 @@ func verifiedNodesDomainSetAccessList(cmd *cobra.Command, _ []string) error {
 
 	strNeoAddresses := vpr.GetStringSlice(neoAddressesFlag)
 	strPublicKeys := vpr.GetStringSlice(publicKeysFlag)
+	if len(strNeoAddresses)+len(strPublicKeys) == 0 {
+		return errors.New("neither Neo addresses nor public keys are set")
+	}
 	if len(strNeoAddresses)*len(strPublicKeys) != 0 {
 		// just to make sure
 		panic("mutually exclusive flags bypassed Cobra")
