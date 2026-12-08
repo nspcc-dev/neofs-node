@@ -1,6 +1,6 @@
 ---
 
-endpoint: 'localhost:8090'
+endpoint: 'localhost:8090' # local-only control service endpoint
 wallet: '/etc/neofs/ir/wallet.json'
 password: ''
 #ir: true

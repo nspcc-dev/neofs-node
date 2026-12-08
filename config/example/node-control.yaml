@@ -1,5 +1,5 @@
 ---
 
-endpoint: 'localhost:8091'
+endpoint: 'localhost:8091' # local-only control service endpoint
 wallet: '/etc/neofs/storage/wallet.json'
 password: ''

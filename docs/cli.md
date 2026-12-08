@@ -53,13 +53,15 @@ This document summarizes every command available under `docs/cli-commands` so yo
 | [`neofs-cli container set-eacl`](./cli-commands/neofs-cli_container_set-eacl.md) | Upload a new eACL table | `--cid`, `--table`, `--session`, `--force` | `neofs-cli container set-eacl --cid <CID> --table eacl.json --wallet wallet.json` |
 | [`neofs-cli container nodes`](./cli-commands/neofs-cli_container_nodes.md) | Show storage nodes serving the container | `--cid` | `neofs-cli container nodes --cid <CID>` |
 
-## 7. control: storage node control
+## 7. control: node control
+
+These commands operate on a Storage Node or Inner Ring node over its local [control service](./control-service.md) (`--endpoint localhost:<port>`).
 
 ### 7.1 General commands
 
 | Command | Purpose | Example |
 | --- | --- | --- |
-| [`neofs-cli control healthcheck`](./cli-commands/neofs-cli_control_healthcheck.md) | Probe storage node health | `neofs-cli control healthcheck --rpc-endpoint <host:port>` |
+| [`neofs-cli control healthcheck`](./cli-commands/neofs-cli_control_healthcheck.md) | Probe node health (`--ir` for Inner Ring) | `neofs-cli control healthcheck --endpoint localhost:8090` |
 | [`neofs-cli control drop-objects`](./cli-commands/neofs-cli_control_drop-objects.md) | Force-delete objects | `neofs-cli control drop-objects --cid <CID> --oid <OID>` |
 | [`neofs-cli control set-status`](./cli-commands/neofs-cli_control_set-status.md) | Change node service mode | `neofs-cli control set-status --status maintenance` |
 

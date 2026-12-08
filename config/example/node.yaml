@@ -63,7 +63,7 @@ control:
     - 035839e45d472a3b7769a2a1bd7d54c4ccd4943c3b40f547870e83a8fcbfb3ce11
     - 028f42cfcb74499d7b15b35d9bff260a1c8d27de4f446a627406a382d8961486d6
   grpc:
-    endpoint: localhost:8090  # endpoint that is listened by the Control Service
+    endpoint: localhost:8090  # local-only endpoint (disabled by default; see docs/control-service.md)
 
 fschain:
   dial_timeout: 30s  # timeout for FS chain NEO RPC client connection (default: 1m)

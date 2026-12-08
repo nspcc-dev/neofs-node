@@ -14,7 +14,7 @@ neofs-cli control set-status [flags]
 
 ```
       --address string     Address of wallet account
-      --endpoint string    Remote node control address
+      --endpoint string    Local node control address
   -h, --help               help for set-status
       --status string      New netmap status keyword ('online', 'offline', 'maintenance')
   -t, --timeout duration   Timeout for the operation (default 15s)
@@ -30,5 +30,5 @@ neofs-cli control set-status [flags]
 
 ### SEE ALSO
 
-* [neofs-cli control](neofs-cli_control.md)	 - Operations with storage node
+* [neofs-cli control](neofs-cli_control.md)	 - Operations with NeoFS node
 

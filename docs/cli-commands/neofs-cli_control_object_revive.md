@@ -14,7 +14,7 @@ neofs-cli control object revive [flags]
 
 ```
       --address string     Address of wallet account
-      --endpoint string    Remote node control address
+      --endpoint string    Local node control address
   -h, --help               help for revive
       --object string      Object address
   -t, --timeout duration   Timeout for the operation (default 15s)

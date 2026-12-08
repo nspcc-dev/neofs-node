@@ -17,7 +17,7 @@ Commands with notary request with alphabet key of inner ring node
 
 ### SEE ALSO
 
-* [neofs-cli control](neofs-cli_control.md)	 - Operations with storage node
+* [neofs-cli control](neofs-cli_control.md)	 - Operations with NeoFS node
 * [neofs-cli control notary list](neofs-cli_control_notary_list.md)	 - Get list of all notary requests in network
 * [neofs-cli control notary request](neofs-cli_control_notary_request.md)	 - Create and send a notary request
 * [neofs-cli control notary sign](neofs-cli_control_notary_sign.md)	 - Sign notary request by its hash
