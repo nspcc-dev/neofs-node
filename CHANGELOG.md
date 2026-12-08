@@ -7,6 +7,7 @@ Changelog for NeoFS Node
 - Control service documentation (`docs/control-service.md`) highlighting local-only usage (#4421)
 
 ### Fixed
+- `blobstor.allow_depth_change` set in `storage.shard_defaults` was ignored (#4400)
 
 ### Changed
 
