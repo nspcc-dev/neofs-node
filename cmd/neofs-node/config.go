@@ -609,7 +609,18 @@ func (c *cfg) LocalNodeInfo() (netmap.NodeInfo, error) {
 	c.cfgNodeInfo.localInfoLock.RLock()
 	defer c.cfgNodeInfo.localInfoLock.RUnlock()
 
-	return c.cfgNodeInfo.localInfo, nil
+	ni := c.cfgNodeInfo.localInfo
+	// local info is built as offline, the status is the network map's
+	if nmInfo, ok := c.cfgNetmap.state.getNodeInfo(); ok {
+		switch {
+		case nmInfo.IsOnline():
+			ni.SetOnline()
+		case nmInfo.IsMaintenance():
+			ni.SetMaintenance()
+		}
+	}
+
+	return ni, nil
 }
 
 // handleLocalNodeInfoFromNetwork rewrites cached node info from the NeoFS network map.

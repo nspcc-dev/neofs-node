@@ -70,3 +70,45 @@ func TestSetNetmapStatus_FailedOnlineAfterOffline(t *testing.T) {
 	require.ErrorIs(t, err, client.ErrConnectionLost)
 	require.True(t, c.cfgNetmap.reBoostrapTurnedOff.Load())
 }
+
+func TestLocalNodeInfoState(t *testing.T) {
+	var online, maintenance netmap.NodeInfo
+	online.SetOnline()
+	maintenance.SetMaintenance()
+
+	for _, tc := range []struct {
+		name string
+		// states of the node in the network map, in turn; nil is "not in it"
+		inNetmap []*netmap.NodeInfo
+		// maintenance was set on the node, the network map does not show it yet
+		localMaintenance bool
+		check            func(netmap.NodeInfo) bool
+	}{
+		{name: "never in the network map", check: netmap.NodeInfo.IsOffline},
+		{name: "online", inNetmap: []*netmap.NodeInfo{&online}, check: netmap.NodeInfo.IsOnline},
+		{name: "maintenance", inNetmap: []*netmap.NodeInfo{&maintenance}, check: netmap.NodeInfo.IsMaintenance},
+		{name: "left the network map", inNetmap: []*netmap.NodeInfo{&online, nil}, check: netmap.NodeInfo.IsOffline},
+		{name: "maintenance set, not in the network map yet", inNetmap: []*netmap.NodeInfo{&online}, localMaintenance: true, check: netmap.NodeInfo.IsOnline},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var c cfg
+			c.cfgNetmap.state = newNetworkState(zap.NewNop(), 0)
+			// as built at start
+			c.cfgNodeInfo.localInfo.SetOffline()
+			c.cfgNodeInfo.localInfo.SetCapacity(42)
+
+			for _, ni := range tc.inNetmap {
+				c.cfgNetmap.state.setNodeInfo(ni)
+			}
+			if tc.localMaintenance {
+				c.cfgNetmap.state.setControlNetmapStatus(control.NetmapStatus_MAINTENANCE)
+			}
+
+			ni, err := c.LocalNodeInfo()
+			require.NoError(t, err)
+			require.True(t, tc.check(ni))
+			require.EqualValues(t, 42, ni.Capacity(), "the rest is the local info")
+			require.True(t, c.cfgNodeInfo.localInfo.IsOffline(), "stored info must stay as it is")
+		})
+	}
+}
