@@ -789,6 +789,52 @@ func TestGetRemoteSmall(t *testing.T) {
 		require.ErrorAs(t, err, new(*apistatus.ObjectAlreadyRemoved))
 	})
 
+	t.Run("MAINTENANCE", func(t *testing.T) {
+		addr := oidtest.Address()
+		addr.SetContainer(idCnr)
+
+		ns, as := testNodeMatrix(t, []int{2})
+
+		vectors := map[oid.Address][][]netmap.NodeInfo{
+			addr: ns,
+		}
+
+		obj := generateObject(addr, nil, []byte("payload"))
+
+		c1 := newTestClient()
+		c1.addResult(addr, nil, apistatus.ErrNodeUnderMaintenance)
+
+		c2 := newTestClient()
+		c2.addResult(addr, obj, nil)
+
+		svc := newSvc(vectors, &testClientCache{
+			clients: map[string]*testClient{
+				as[0][0]: c1,
+				as[0][1]: c2,
+			},
+		})
+
+		w := NewSimpleObjectWriter()
+		p := newPrm(false, w)
+		p.WithAddress(addr)
+
+		require.NoError(t, svc.Get(ctx, p))
+		require.Equal(t, obj, w.Object())
+
+		w = NewSimpleObjectWriter()
+		headPrm := newHeadPrm(false, w)
+		headPrm.WithAddress(addr)
+
+		require.NoError(t, svc.Head(ctx, headPrm))
+		require.Equal(t, obj.CutPayload(), w.Object())
+
+		// Nobody else has the object: as with a node that does not answer.
+		c2.addResult(addr, nil, new(apistatus.ObjectNotFound))
+
+		require.ErrorIs(t, svc.Get(ctx, p), apistatus.ErrObjectNotFound)
+		require.ErrorIs(t, svc.Head(ctx, headPrm), apistatus.ErrObjectNotFound)
+	})
+
 	t.Run("404", func(t *testing.T) {
 		addr := oidtest.Address()
 		addr.SetContainer(idCnr)

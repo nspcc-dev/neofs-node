@@ -72,7 +72,7 @@ func callGet(ctx context.Context, conn *grpc.ClientConn, request any) (grpc.Clie
 // returns:
 //   - nil on completed object transmission
 //   - [object.SplitInfoError]/nil on split info response and unset/set raw flag in request
-//   - [apistatus.ErrObjectNotFound] on 404 status
+//   - [apistatus.ErrObjectNotFound] on 404 status or if the node is under maintenance
 //   - nil on other API statuses
 //   - any other transport/protocol error otherwise
 func (x *getProxyContext) continueWithConn(ctx context.Context, req mem.Buffer, body *protoobject.GetRequest_Body, conn *grpc.ClientConn) error {
@@ -162,7 +162,7 @@ func (x *getProxyContext) handleGetResponse(ctx context.Context, raw bool, strea
 		return false, false, err
 	}
 
-	if code == protostatus.ObjectNotFound {
+	if code == protostatus.ObjectNotFound || code == protostatus.NodeUnderMaintenance {
 		return false, false, apistatus.ErrObjectNotFound
 	}
 
