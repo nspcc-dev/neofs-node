@@ -94,9 +94,14 @@ func (p *Policer) processECPartByRule(ctx context.Context, rule iec.Rule, addr o
 			headTimeout = p.getHeadTimeout()
 		}
 
-		callCtx, cancel := context.WithTimeout(ctx, headTimeout)
-		_, err := p.apiConns.headObject(callCtx, nodes[i], addr, true, iec.PartInfo{RuleIndex: -1})
-		cancel()
+		var err error
+		if nodes[i].IsMaintenance() {
+			err = apistatus.ErrNodeUnderMaintenance
+		} else {
+			callCtx, cancel := context.WithTimeout(ctx, headTimeout)
+			_, err = p.apiConns.headObject(callCtx, nodes[i], addr, true, iec.PartInfo{RuleIndex: -1})
+			cancel()
+		}
 
 		if err == nil {
 			p.log.Info("EC part header successfully received from more optimal node, drop",
@@ -222,12 +227,16 @@ headNextPart:
 			continue
 		}
 
+		var onMaintenance bool
 		for nodeIdx := range iec.NodeSequenceForPart(partIdx, totalParts, len(sortedNodes)) {
 			var hdr object.Object
 			local := p.network.IsLocalNodePublicKey(sortedNodes[nodeIdx].PublicKey())
-			if local {
+			switch {
+			case local:
 				hdr, err = p.localStorage.HeadECPart(ctx, cnr, parent, iec.PartInfo{RuleIndex: ruleIdx, Index: partIdx})
-			} else {
+			case sortedNodes[nodeIdx].IsMaintenance():
+				err = apistatus.ErrNodeUnderMaintenance
+			default:
 				hdr, err = p.headECPart(ctx, headTimeout, sortedNodes[nodeIdx], cnr, parent, ruleIdx, partIdx)
 			}
 			if err == nil {
@@ -271,17 +280,11 @@ headNextPart:
 			case errors.Is(err, apistatus.ErrObjectAlreadyRemoved):
 				return
 			case errors.Is(err, apistatus.ErrNodeUnderMaintenance):
-				// Server may store the part. We consider it unavailable, but we don't attempt to recreate it.
-				// Once SN finishes maintenance, the part will likely become available.
-				if len(missingIdx)+len(skipIdx) >= int(rule.ParityPartNum) && len(ecRules) == 1 {
-					p.log.Warn("too many EC parts unavailable, recreation is impossible",
-						zap.Stringer("container", cnr), zap.Stringer("parent", parent), zap.Stringer("rule", rule),
-						zap.Int("unavailable", len(missingIdx)+len(skipIdx)))
-					return
+				// only the part's primary node can stand in for it, and
+				// only if no other node has the part
+				if nodeIdx == partIdx {
+					onMaintenance = true
 				}
-
-				skipIdx = append(skipIdx, partIdx)
-				continue headNextPart
 			case errors.Is(err, apistatus.ErrObjectNotFound):
 			default:
 				p.log.Info("failed to get EC part header",
@@ -295,6 +298,13 @@ headNextPart:
 				zap.Stringer("container", cnr), zap.Stringer("parent", parent), zap.Stringer("rule", rule),
 				zap.Int("unavailable", len(missingIdx)+len(skipIdx)))
 			return
+		}
+
+		if onMaintenance {
+			// Server may store the part. We consider it unavailable, but we don't attempt to recreate it.
+			// Once SN finishes maintenance, the part will likely become available.
+			skipIdx = append(skipIdx, partIdx)
+			continue
 		}
 
 		missingIdx = append(missingIdx, partIdx)
@@ -430,6 +440,10 @@ getNextPart:
 
 				node = zap.String("node", "local")
 			} else {
+				if sortedNodes[nodeIdx].IsMaintenance() {
+					continue
+				}
+
 				node = zap.Strings("nodeEndpoints", slices.Collect(sortedNodes[nodeIdx].NetworkEndpoints()))
 				if partIdxAttr == "" {
 					partIdxAttr = strconv.Itoa(partIdx)
@@ -588,7 +602,7 @@ func (p *Policer) headECPart(ctx context.Context, timeout time.Duration, node ne
 }
 
 func (p *Policer) recreateECParts(ctx context.Context, parent object.Object, rule iec.Rule, ruleIdx int, parts [][]byte, missingIdx []int) error {
-	sortedNodeLists, _, ecRules, err := p.network.GetNodesForObject(oid.NewAddress(parent.GetContainerID(), parent.GetID()))
+	sortedNodeLists, repRules, ecRules, err := p.network.GetNodesForObject(oid.NewAddress(parent.GetContainerID(), parent.GetID()))
 	if err != nil {
 		p.log.Error("failed to select nodes for EC parent to recreate its parts",
 			zap.Stringer("container", parent.GetContainerID()), zap.Stringer("parent", parent.GetID()),
@@ -600,7 +614,7 @@ func (p *Policer) recreateECParts(ctx context.Context, parent object.Object, rul
 		return fmt.Errorf("rule index overflows total number of EC rules in policy: ruleIdx: %d, rules length: %d", ruleIdx, len(ecRules))
 	}
 
-	return p.recreateECPartsIdx(ctx, parent, rule, ruleIdx, sortedNodeLists[ruleIdx], parts, missingIdx)
+	return p.recreateECPartsIdx(ctx, parent, rule, ruleIdx, sortedNodeLists[len(repRules)+ruleIdx], parts, missingIdx)
 }
 
 func (p *Policer) recreateECPartsIdx(ctx context.Context, parent object.Object, rule iec.Rule, ruleIdx int, sortedNodes []netmap.NodeInfo,
@@ -612,6 +626,11 @@ func (p *Policer) recreateECPartsIdx(ctx context.Context, parent object.Object, 
 	var wg errgroup.Group
 
 	for _, partIdx := range missingIdx {
+		if node := sortedNodes[partIdx]; node.IsMaintenance() && !p.network.IsLocalNodePublicKey(node.PublicKey()) {
+			// as in checkECParts: the part may be on its primary node
+			continue
+		}
+
 		wg.Go(func() error {
 			return p.recreateECPart(ctx, parent, rule, ruleIdx, partIdx, parts[partIdx], sortedNodes)
 		})
@@ -630,10 +649,11 @@ func (p *Policer) recreateECPart(ctx context.Context, parent object.Object, rule
 	}
 
 	totalParts := int(rule.DataPartNum) + int(rule.ParityPartNum)
-	seq := slices.Collect(iec.NodeSequenceForPart(partIdx, totalParts, len(sortedNodes)))
-	nodes := make([]netmap.NodeInfo, len(seq))
-	for i, idx := range seq {
-		nodes[i] = sortedNodes[idx]
+	var nodes []netmap.NodeInfo
+	for idx := range iec.NodeSequenceForPart(partIdx, totalParts, len(sortedNodes)) {
+		if node := sortedNodes[idx]; !node.IsMaintenance() || p.network.IsLocalNodePublicKey(node.PublicKey()) {
+			nodes = append(nodes, node)
+		}
 	}
 
 	var repRes singleReplication
