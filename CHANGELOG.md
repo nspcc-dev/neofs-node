@@ -11,6 +11,7 @@ Changelog for NeoFS Node
 - CLI commands in `neofs-cli`, `neofs-adm`, and `neofs-lancet` accepted empty values (`--flag ""`) for required and one-of-required slice/array flags instead of failing before execution (#2879)
 - GET, HEAD and DELETE handled by a REP container node failed with "node is under maintenance" although another container node had the object (#4416)
 - CLI and ADM commands accepted mutually exclusive flags together, ignoring one of them or panicking (#4395)
+- SN dropped out of the network map a few epochs after it was set online again from offline with `neofs-cli control set-status` (#4412)
 
 ### Changed
 
