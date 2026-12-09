@@ -6,18 +6,18 @@ import (
 	"crypto/elliptic"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
 	"github.com/nspcc-dev/neofs-node/pkg/services/meta"
-	"github.com/nspcc-dev/neofs-node/pkg/services/object/internal"
-	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/container"
 	neofsecdsa "github.com/nspcc-dev/neofs-sdk-go/crypto/ecdsa"
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
+	"github.com/nspcc-dev/neofs-sdk-go/object/slicer"
 	"github.com/nspcc-dev/neofs-sdk-go/user"
 	"go.uber.org/zap"
 )
@@ -27,7 +27,7 @@ type Streamer struct {
 
 	ctx context.Context
 
-	target internal.Target
+	target *validatingTarget
 
 	relay func(clientcore.MultiAddressClient) error
 
@@ -80,14 +80,14 @@ func (p *Streamer) initTarget(prm *PutInitPrm) error {
 
 		// prepare untrusted-Put object target
 		p.target = &validatingTarget{
-			l:            p.log,
-			ctx:          p.ctx,
-			nextTarget:   p.newDistrubutedWriter(prm),
-			fmt:          p.fmtValidator,
-			quotaLimiter: p.quotaLimiter,
-			cachedCnr:    prm.cnr,
-			isECPart:     prm.ecPart.RuleIndex >= 0,
-			maxPayloadSz: p.maxPayloadSz,
+			l:                 p.log,
+			ctx:               p.ctx,
+			distributedTarget: p.newDistrubutedWriter(prm),
+			fmt:               p.fmtValidator,
+			quotaLimiter:      p.quotaLimiter,
+			cachedCnr:         prm.cnr,
+			isECPart:          prm.ecPart.RuleIndex >= 0,
+			maxPayloadSz:      p.maxPayloadSz,
 		}
 
 		return nil
@@ -151,29 +151,26 @@ func (p *Streamer) initTarget(prm *PutInitPrm) error {
 	prm.sessionSigner = sessionSigner
 	var (
 		dTarget       = p.newDistrubutedWriter(prm)
-		splitModifier splitObjectModifier
+		splitModifier slicer.ModifyObjectHeaderHook
 	)
 	if len(prm.ecRules) > 0 && prm.ecPart.RuleIndex < 0 {
 		splitModifier = dTarget.modifyECParentObject
 	}
 	p.target = &validatingTarget{
-		l:                p.log,
-		ctx:              p.ctx,
-		fmt:              p.fmtValidator,
-		unpreparedObject: true,
-		quotaLimiter:     p.quotaLimiter,
-		cachedCnr:        prm.cnr,
-		isECPart:         prm.ecPart.RuleIndex >= 0,
-		nextTarget: newSlicingTarget(
-			p.ctx,
-			p.maxPayloadSz,
-			sessionSigner,
-			sToken,
-			sTokenV2,
-			p.networkState.CurrentEpoch(),
-			dTarget,
-			splitModifier,
-		),
+		l:                   p.log,
+		ctx:                 p.ctx,
+		distributedTarget:   dTarget,
+		fmt:                 p.fmtValidator,
+		unpreparedObject:    true,
+		quotaLimiter:        p.quotaLimiter,
+		maxPayloadSz:        p.maxPayloadSz,
+		cachedCnr:           prm.cnr,
+		isECPart:            prm.ecPart.RuleIndex >= 0,
+		networkState:        p.networkState,
+		sessionSigner:       sessionSigner,
+		sessionV2Token:      sTokenV2,
+		sessionV1Token:      sToken,
+		modifySplitLeafHook: splitModifier,
 	}
 
 	return nil
@@ -276,7 +273,6 @@ func (p *Streamer) newDistrubutedWriter(prm *PutInitPrm) *distributedTarget {
 	}
 
 	return &distributedTarget{
-		opCtx:   p.ctx,
 		fsState: p.networkState,
 		metaSvc: p.metaSvc,
 		placementIterator: placementIterator{
@@ -363,29 +359,18 @@ func cloneNodes(orig [][]netmap.NodeInfo) [][]netmap.NodeInfo {
 	return res
 }
 
-func (p *Streamer) SendChunk(prm *PutChunkPrm) error {
-	if p.target == nil {
-		return errNotInit
-	}
-
-	if _, err := p.target.Write(prm.chunk); err != nil {
-		return fmt.Errorf("(%T) could not write payload chunk to target: %w", p, err)
-	}
-
-	return nil
+func (p *Streamer) FinishEmpty() (oid.ID, error) {
+	return p.CopyPayload(func(context.Context) ([]byte, error) {
+		return nil, io.EOF
+	})
 }
 
-func (p *Streamer) Close() (oid.ID, error) {
+func (p *Streamer) CopyPayload(readChunkFn slicer.ReadNextChunkFunc) (oid.ID, error) {
 	if p.target == nil {
 		return oid.ID{}, errNotInit
 	}
 
-	id, err := p.target.Close()
-	if err != nil && !errors.Is(err, apistatus.ErrIncomplete) {
-		return oid.ID{}, fmt.Errorf("(%T) could not close object target: %w", p, err)
-	}
-
-	return id, err
+	return p.target.copyPayload(p.ctx, readChunkFn)
 }
 
 func metaAttribute(cnr container.Container) string {

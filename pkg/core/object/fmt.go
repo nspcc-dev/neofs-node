@@ -14,6 +14,7 @@ import (
 	"github.com/nspcc-dev/neo-go/pkg/util"
 	icrypto "github.com/nspcc-dev/neofs-node/internal/crypto"
 	isessions "github.com/nspcc-dev/neofs-node/internal/sessions"
+	islices "github.com/nspcc-dev/neofs-node/internal/slices"
 	containercore "github.com/nspcc-dev/neofs-node/pkg/core/container"
 	netmapcore "github.com/nspcc-dev/neofs-node/pkg/core/netmap"
 	nnscore "github.com/nspcc-dev/neofs-node/pkg/core/nns"
@@ -81,7 +82,7 @@ type SplitVerifier interface {
 	// first part's address used as a chain unique identifier that also must
 	// be checked. The fourth arg is the link object to check, including its
 	// payload.
-	VerifySplit(context.Context, cid.ID, oid.ID, *object.Object) error
+	VerifySplit(context.Context, cid.ID, oid.ID, object.Object, [][]byte) error
 }
 
 // TombVerifier represents tombstone validation unit. It verifies tombstone
@@ -315,39 +316,46 @@ func (i ContentMeta) Objects() []oid.ID {
 // Since it operates on a finalized object it also checks for some attributes
 // that can be omitted by [FormatValidator.Validate] for unprepared objects.
 func (v *FormatValidator) ValidateContent(ctx context.Context, o *object.Object) error {
-	switch o.Type() {
+	return v.ValidateChunkedContent(ctx, *o, [][]byte{o.Payload()})
+}
+
+// ValidateChunkedContent validates payload content according to the object type.
+// Since it operates on a finalized object it also checks for some attributes
+// that can be omitted by [FormatValidator.Validate] for unprepared objects.
+func (v *FormatValidator) ValidateChunkedContent(ctx context.Context, hdr object.Object, chunks [][]byte) error {
+	switch hdr.Type() {
 	case object.TypeRegular:
 		// ignore regular objects, they do not need payload formatting
 	case object.TypeLink:
-		if len(o.Payload()) == 0 {
+		if islices.TwoDimSliceElementCount(chunks) == 0 {
 			return errors.New("empty payload in the link object")
 		}
 
-		firstObjID, set := o.FirstID()
+		firstObjID, set := hdr.FirstID()
 		if !set {
 			return errors.New("link object does not have first object ID")
 		}
 
-		cnr := o.GetContainerID()
+		cnr := hdr.GetContainerID()
 		if cnr.IsZero() {
 			return errors.New("link object does not have container ID")
 		}
 
-		err := v.sv.VerifySplit(ctx, cnr, firstObjID, o)
+		err := v.sv.VerifySplit(ctx, cnr, firstObjID, hdr, chunks)
 		if err != nil {
 			return fmt.Errorf("link object's split chain verification: %w", err)
 		}
 	case object.TypeTombstone, object.TypeLock:
-		if !versioncore.SysObjTargetShouldBeInHeader(o.Version()) {
-			return fmt.Errorf("pre-2.18 %s is not supported", o.Type())
+		if !versioncore.SysObjTargetShouldBeInHeader(hdr.Version()) {
+			return fmt.Errorf("pre-2.18 %s is not supported", hdr.Type())
 		}
 
-		if len(o.Payload()) > 0 {
-			return fmt.Errorf("non-empty payload in %s", o.Type())
+		if islices.TwoDimSliceElementCount(chunks) > 0 {
+			return fmt.Errorf("non-empty payload in %s", hdr.Type())
 		}
 
-		if o.Type() == object.TypeTombstone {
-			return v.tv.VerifyTombStoneWithoutPayload(ctx, *o)
+		if hdr.Type() == object.TypeTombstone {
+			return v.tv.VerifyTombStoneWithoutPayload(ctx, hdr)
 		}
 	default:
 		// ignore all other object types, they do not need payload formatting

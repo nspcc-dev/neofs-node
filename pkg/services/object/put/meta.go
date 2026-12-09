@@ -1,6 +1,7 @@
 package putsvc
 
 import (
+	"context"
 	"fmt"
 	"slices"
 
@@ -58,7 +59,7 @@ func (t *distributedTarget) encodeObjectMetadata(obj object.Object) (*transactio
 	return tx, dataToSign, nil
 }
 
-func (t *distributedTarget) submitMetaCollection(o object.Object) error {
+func (t *distributedTarget) submitMetaCollection(ctx context.Context, o object.Object) error {
 	if t.metaCollection == nil {
 		return nil
 	}
@@ -100,9 +101,9 @@ func (t *distributedTarget) submitMetaCollection(o object.Object) error {
 
 	if await {
 		select {
-		case <-t.opCtx.Done():
+		case <-ctx.Done():
 			t.metaSvc.UnsubscribeFromObject(addr)
-			return fmt.Errorf("interrupted awaiting for %s object meta information: %w", addr, t.opCtx.Err())
+			return fmt.Errorf("interrupted awaiting for %s object meta information: %w", addr, ctx.Err())
 		case <-objAcceptedCh:
 		}
 	}

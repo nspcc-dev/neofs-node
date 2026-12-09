@@ -35,17 +35,24 @@ type Verifier struct {
 //  3. Every child should have a provided first object in its split header (the first object itself is an exception)
 //  4. The last child should contain the same parent as the link object.
 //  5. Sum of child lengths should match the parent payload length.
-func (v *Verifier) VerifySplit(ctx context.Context, cnr cid.ID, firstID oid.ID, o *object.Object) error {
+func (v *Verifier) VerifySplit(ctx context.Context, cnr cid.ID, firstID oid.ID, hdr object.Object, chunks [][]byte) error {
 	var objLink object.Link
 
-	err := o.ReadLink(&objLink)
+	var payload []byte
+	if len(chunks) == 1 {
+		payload = chunks[0]
+	} else {
+		payload = slices.Concat(chunks...)
+	}
+
+	err := objLink.Unmarshal(payload)
 	if err != nil {
 		return fmt.Errorf("reading link object's payload: %w", err)
 	}
 
 	var (
-		par      = o.Parent()
-		parID    = o.GetParentID()
+		par      = hdr.Parent()
+		parID    = hdr.GetParentID()
 		l        uint64
 		children = objLink.Objects()
 	)

@@ -2,6 +2,7 @@ package putsvc
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -110,8 +111,8 @@ func TestInitialPlacementDiscardsSignaturesFromFailedECRule(t *testing.T) {
 	rules := []iec.Rule{rule, rule}
 	signer := usertest.User()
 	obj := *object.New(cid.ID{}, signer.ID)
-	obj.SetPayload([]byte("initial EC placement"))
-	parts, hashes, err := iec.Encode(rule, obj.Payload())
+	payload := []byte("initial EC placement")
+	parts, hashes, err := iec.Encode(rule, payload)
 	require.NoError(t, err)
 
 	nodeLists := allocNodes([]uint{3, 3})
@@ -121,7 +122,6 @@ func TestInitialPlacementDiscardsSignaturesFromFailedECRule(t *testing.T) {
 	var collectedCounts [2]int
 	firstStored := make(chan struct{})
 	target := distributedTarget{
-		obj:                     &obj,
 		containerNodes:          mockContainerNodes{sorted: nodeLists, ecRules: rules},
 		ecPart:                  iec.PartInfo{RuleIndex: -1},
 		encodedECParts:          [][][]byte{parts, parts},
@@ -154,7 +154,7 @@ func TestInitialPlacementDiscardsSignaturesFromFailedECRule(t *testing.T) {
 		return nil
 	}
 
-	require.NoError(t, target.saveObject(obj, encodedObject{}))
+	require.NoError(t, target.saveObject(context.Background(), obj, [][]byte{payload}))
 	require.Equal(t, [2]int{1, 3}, collectedCounts)
 	collected.signaturesMtx.RLock()
 	defer collected.signaturesMtx.RUnlock()
