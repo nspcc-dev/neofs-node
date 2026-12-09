@@ -308,12 +308,12 @@ func (s *Server) sendStatusPutResponse(stream protoobject.ObjectService_PutServe
 }
 
 type putStream struct {
-	ctx    context.Context
-	signer ecdsa.PrivateKey
-	base   *putsvc.Streamer
-	log    *zap.Logger
+	server *Server
 
-	cacheReqs bool
+	ctx        context.Context
+	base       *putsvc.Streamer
+	grpcStream protoobject.ObjectService_PutServer
+
 	initReq   *protoobject.PutRequest
 	chunkReqs []*protoobject.PutRequest
 
@@ -324,20 +324,11 @@ type putStream struct {
 	streamSeq uint64
 }
 
-func newIntermediatePutStream(signer ecdsa.PrivateKey, base *putsvc.Streamer, ctx context.Context, log *zap.Logger) *putStream {
-	return &putStream{
-		ctx:    ctx,
-		signer: signer,
-		base:   base,
-		log:    log,
-	}
-}
-
 func (x *putStream) sendToRemoteNode(c clientcore.MultiAddressClient) error {
 	return c.ForAnyGRPCConn(x.ctx, func(ctx context.Context, conn *grpc.ClientConn) error {
 		err := putToRemoteNode(ctx, conn, x.initReq, x.chunkReqs)
 		if err != nil {
-			x.log.Debug("failed to put object to remote node", zap.Error(err))
+			x.server.log.Debug("failed to put object to remote node", zap.Error(err))
 		}
 		return err
 	})
@@ -370,51 +361,6 @@ func putToRemoteNode(ctx context.Context, conn *grpc.ClientConn, initReq *protoo
 	return nil
 }
 
-func (x *putStream) forwardInitRequest(req *protoobject.PutRequest, initPart *protoobject.PutRequest_Body_Init, reqMD requestMetadata) error {
-	mo := &protoobject.Object{
-		ObjectId:  initPart.ObjectId,
-		Signature: initPart.Signature,
-		Header:    initPart.Header,
-	}
-	var obj = new(object.Object)
-	err := obj.FromProtoMessage(mo)
-	if err != nil {
-		return err
-	}
-
-	var p putsvc.PutInitPrm
-	p.WithCommonPrm(objutil.CommonPrmFromRequest(reqMD.ttl, reqMD.tokens))
-	p.WithObject(obj)
-	p.WithRelay(x.sendToRemoteNode)
-	if err = x.base.Init(&p); err != nil {
-		return fmt.Errorf("could not init object put stream: %w", err)
-	}
-
-	ln := initPart.Header.GetPayloadLength()
-
-	// Max is a special value defined in the protocol. Zero is also treated as
-	// unknown because server never prohibited such requests, but clients often
-	// forgot to explicitly set the value.
-	x.knownPayloadLength = ln > 0 && ln != math.MaxUint64
-	if x.knownPayloadLength {
-		x.expBytes = ln
-	}
-
-	if x.cacheReqs = initPart.Signature != nil; !x.cacheReqs {
-		return nil
-	}
-
-	if ln == math.MaxUint64 {
-		return putsvc.ErrExceedingMaxSize
-	}
-
-	if m := x.base.MaxObjectSize(); x.expBytes > m {
-		return putsvc.ErrExceedingMaxSize
-	}
-	x.initReq = req
-	return nil
-}
-
 func streamMustBeOrdered(v *refs.Version) bool {
 	const (
 		mjr = 2
@@ -423,15 +369,15 @@ func streamMustBeOrdered(v *refs.Version) bool {
 	return v != nil && ((v.Major == mjr && v.Minor >= mnr) || v.Major > mjr)
 }
 
-func (x *putStream) forwardChunkRequest(req *protoobject.PutRequest, c []byte) error {
+func (x *putStream) handleChunkRequest(req *protoobject.PutRequest, c []byte, sealedObj bool) error {
 	if x.streamID != 0 {
 		return fmt.Errorf("outdated stream Chunk received, but non-zero stream ID received in Init stream part: %d", x.streamID)
 	}
 
-	return x.handleChunk(req, c)
+	return x.handleChunk(req, c, sealedObj)
 }
 
-func (x *putStream) forwardPayloadChunkRequest(req *protoobject.PutRequest, c *protoobject.PutRequest_Body_ChunkData) error {
+func (x *putStream) handlePayloadChunkRequest(req *protoobject.PutRequest, c *protoobject.PutRequest_Body_ChunkData, sealedObj bool) error {
 	if x.streamID == 0 {
 		return newBadRequestError("ordered payload Chunk received, but the old stream is expected based on Init stream part")
 	}
@@ -446,34 +392,75 @@ func (x *putStream) forwardPayloadChunkRequest(req *protoobject.PutRequest, c *p
 	}
 	x.streamSeq++
 
-	return x.handleChunk(req, c.GetPayload())
+	return x.handleChunk(req, c.GetPayload(), sealedObj)
 }
 
-func (x *putStream) handleChunk(req *protoobject.PutRequest, c []byte) error {
+func (x *putStream) handleChunk(req *protoobject.PutRequest, c []byte, sealedObj bool) error {
+	if len(c) == 0 {
+		return newBadRequestError("empty chunk")
+	}
 	if x.knownPayloadLength {
 		if x.recvBytes += uint64(len(c)); x.recvBytes > x.expBytes {
 			return putsvc.ErrWrongPayloadSize
 		}
 	}
-	if err := x.base.SendChunk(new(putsvc.PutChunkPrm).WithChunk(c)); err != nil {
-		return fmt.Errorf("could not send payload chunk: %w", err)
-	}
-	if !x.cacheReqs {
+	if !sealedObj {
 		return nil
 	}
 	x.chunkReqs = append(x.chunkReqs, req)
 	return nil
 }
 
-func (x *putStream) close() (*protoobject.PutResponse, error) {
-	if x.knownPayloadLength && x.recvBytes != x.expBytes {
-		return nil, putsvc.ErrWrongPayloadSize
+func (x *putStream) copyPayload(sealedObj bool, magicNumber uint64, failOnMaintenance bool) (*protoobject.PutResponse, error) {
+	readChunkFn := func(context.Context) ([]byte, error) {
+		req, err := x.grpcStream.Recv()
+		if err != nil {
+			if errors.Is(err, io.EOF) && x.knownPayloadLength && x.recvBytes != x.expBytes {
+				return nil, putsvc.ErrWrongPayloadSize
+			}
+			return nil, err
+		}
+
+		//nolint:staticcheck // we must still support it yet
+		if c := req.GetBody().GetPayloadChunk().GetPayload(); len(c) > 0 {
+			x.server.metrics.AddPutPayload(len(c))
+		} else if c := req.GetBody().GetChunk(); len(c) > 0 {
+			x.server.metrics.AddPutPayload(len(c))
+		}
+
+		err = x.verifyChunkRequest(req, sealedObj, magicNumber, failOnMaintenance)
+		if err != nil {
+			return nil, err
+		}
+
+		var chunk []byte
+
+		switch v := req.GetBody().GetObjectPart().(type) {
+		default:
+			// TODO: share error
+			return nil, fmt.Errorf("invalid object put stream part type %T", v)
+		case *protoobject.PutRequest_Body_Init_:
+			return nil, newBadRequestError(invalidRequestBodyMessage + ": unexpected init message")
+		//nolint:staticcheck // we must still support it yet
+		case *protoobject.PutRequest_Body_Chunk:
+			if err = x.handleChunkRequest(req, v.Chunk, sealedObj); err != nil {
+				return nil, err
+			}
+			chunk = v.Chunk
+		case *protoobject.PutRequest_Body_PayloadChunk:
+			if err = x.handlePayloadChunkRequest(req, v.PayloadChunk, sealedObj); err != nil {
+				return nil, err
+			}
+			chunk = v.PayloadChunk.GetPayload()
+		}
+
+		return chunk, nil
 	}
 
-	id, err := x.base.Close()
+	id, err := x.base.CopyPayload(readChunkFn)
 	if err != nil {
 		err = fmt.Errorf("close put stream: %w", err)
-		if !errors.Is(err, apistatus.ErrIncomplete) {
+		if !errors.Is(err, apistatus.ErrIncomplete) || id.IsZero() {
 			return nil, err
 		}
 	}
@@ -485,201 +472,245 @@ func (x *putStream) close() (*protoobject.PutResponse, error) {
 	}, err
 }
 
-func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
-	ctx := gStream.Context()
-	t := time.Now()
-	magicNumber := s.fsChain.ChainMagicNumber()
-	stream, err := s.handlers.Put(ctx)
+func (s *Server) verifyHeadingPutRequest(ctx context.Context, req *protoobject.PutRequest, magicNumber uint64, failOnMaintenance bool) error {
+	if err := util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
+		return err
+	}
 
-	defer func() { s.pushOpExecResult(stat.MethodObjectPut, err, t) }()
+	if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
+		return err
+	}
+
+	var err error
+	if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+		err = icrypto.VerifyRequestSignature(ctx, req, magicNumber, protoobject.ObjectService_Put_FullMethodName, s.fsChain)
+	} else {
+		err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.fsChain)
+	}
 	if err != nil {
 		return err
 	}
 
-	var (
-		req, reqFirst *protoobject.PutRequest
-		resp          *protoobject.PutResponse
-		firstMessage  = true
-	)
+	if s.fsChain.LocalNodeUnderMaintenance() && failOnMaintenance {
+		return apistatus.ErrNodeUnderMaintenance
+	}
 
-	ps := newIntermediatePutStream(s.signer, stream, ctx, s.log)
-	for {
-		if req, err = gStream.Recv(); err != nil {
-			if errors.Is(err, io.EOF) {
-				resp, err = ps.close()
-				sendErr := s.sendPutResponse(gStream, resp, err, reqFirst)
-				if err == nil {
-					err = sendErr // defer
-				}
-				return sendErr
+	if req.Body == nil {
+		return newBadRequestError(missingRequestBodyMessage)
+	}
+
+	return nil
+}
+
+func (x *putStream) verifyChunkRequest(req *protoobject.PutRequest, sealedObj bool, magicNumber uint64, failOnMaintenance bool) error {
+	if util.NewSignatureSchemeRequest(x.initReq.MetaHeader) {
+		if req.MetaHeader != nil {
+			return newBadRequestError("meta header must be empty for chunk messages")
+		}
+		if !sealedObj {
+			err := icrypto.VerifyStreamRequestSignature(x.ctx, req, x.initReq.MetaHeader, magicNumber, protoobject.ObjectService_Put_FullMethodName, x.server.fsChain)
+			if err != nil {
+				return err
 			}
+		}
+	} else {
+		if err := util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
+			return err
+		}
+		if err := util.VerifyRequestValidityTime(x.server.chainTime.Now(), req.MetaHeader); err != nil {
 			return err
 		}
 
-		if reqFirst == nil {
-			reqFirst = req
-		} else {
-			firstMessage = false
-		}
-
-		//nolint:staticcheck // we must still support it yet
-		if c := req.GetBody().GetPayloadChunk().GetPayload(); len(c) > 0 {
-			s.metrics.AddPutPayload(len(c))
-		} else if c := req.GetBody().GetChunk(); len(c) > 0 {
-			s.metrics.AddPutPayload(len(c))
-		}
-
-		// The payload of an object that comes with its signature is checked
-		// against the checksum from its signed header before the object is stored
-		// or sent on, so signatures of its chunk messages are not verified.
-		_, isInit := req.GetBody().GetObjectPart().(*protoobject.PutRequest_Body_Init_)
-		signedObjChunk := !isInit && reqFirst.GetBody().GetInit().GetSignature() != nil
-		if !firstMessage && util.NewSignatureSchemeRequest(reqFirst.MetaHeader) {
-			if req.MetaHeader != nil {
-				err = newBadRequestError("meta header must be empty for chunk messages") // defer
-				return s.sendStatusPutResponse(gStream, err, reqFirst)
+		if !sealedObj {
+			var err error
+			if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+				err = icrypto.VerifyRequestSignature(x.ctx, req, magicNumber, protoobject.ObjectService_Put_FullMethodName, x.server.fsChain)
+			} else {
+				err = icrypto.VerifyRequestSignaturesN3(x.ctx, req, x.server.fsChain)
 			}
-			if !signedObjChunk {
-				err = icrypto.VerifyStreamRequestSignature(ctx, req, reqFirst.MetaHeader, magicNumber, protoobject.ObjectService_Put_FullMethodName, s.fsChain)
+			if err != nil {
+				return err
 			}
-		} else {
-			if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
-				return s.sendStatusPutResponse(gStream, err, reqFirst)
-			}
-			if err = util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
-				return s.sendStatusPutResponse(gStream, err, reqFirst)
-			}
-
-			if !signedObjChunk && util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
-				err = icrypto.VerifyRequestSignature(ctx, req, magicNumber, protoobject.ObjectService_Put_FullMethodName, s.fsChain)
-			} else if !signedObjChunk {
-				err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.fsChain)
-			}
-		}
-		if err != nil {
-			return s.sendStatusPutResponse(gStream, err, reqFirst)
-		}
-
-		if s.fsChain.LocalNodeUnderMaintenance() {
-			// ready TOMBSTONE and LOCK objects sent for local storage are taken, as on
-			// replication: without them the node serves removed objects and removes
-			// locked ones
-			first := reqFirst.GetBody().GetInit()
-			typ := first.GetHeader().GetObjectType()
-			if reqFirst.GetMetaHeader().GetTtl() != 1 || first.GetSignature() == nil ||
-				typ != protoobject.ObjectType_TOMBSTONE && typ != protoobject.ObjectType_LOCK {
-				err = apistatus.ErrNodeUnderMaintenance // defer
-				return s.sendStatusPutResponse(gStream, err, reqFirst)
-			}
-		}
-
-		if req.Body == nil {
-			err = newBadRequestError(missingRequestBodyMessage) // defer
-			return err
-		}
-
-		var initPart *protoobject.PutRequest_Body_Init
-
-		switch v := req.GetBody().GetObjectPart().(type) {
-		default:
-			err = fmt.Errorf("invalid object put stream part type %T", v) // defer
-			return s.sendStatusPutResponse(gStream, err, reqFirst)
-		case *protoobject.PutRequest_Body_Init_:
-			if !firstMessage && util.NewSignatureSchemeRequest(reqFirst.MetaHeader) {
-				err = newBadRequestError(invalidRequestBodyMessage + ": unexpected init message") // defer
-				return s.sendStatusPutResponse(gStream, err, reqFirst)
-			}
-			if v.Init == nil {
-				err = newBadRequestError(invalidRequestBodyMessage + ": missing init field") // defer
-				return s.sendStatusPutResponse(gStream, err, reqFirst)
-			}
-			initPart = v.Init
-		//nolint:staticcheck // we must still support it yet
-		case *protoobject.PutRequest_Body_Chunk:
-			if err = ps.forwardChunkRequest(req, v.Chunk); err != nil {
-				return s.sendStatusPutResponse(gStream, err, reqFirst)
-			}
-			continue
-		case *protoobject.PutRequest_Body_PayloadChunk:
-			if err = ps.forwardPayloadChunkRequest(req, v.PayloadChunk); err != nil {
-				return s.sendStatusPutResponse(gStream, err, reqFirst)
-			}
-			continue
-		}
-
-		hdr := initPart.Header
-		if hdr == nil {
-			err = newBadRequestError(invalidPutRequestInitFieldMessage + ": missing header field") // defer
-			return s.sendStatusPutResponse(gStream, err, reqFirst)
-		}
-
-		var cnrID cid.ID
-		cnrID, err = fetchRequiredContainerID(hdr.ContainerId)
-		if err != nil {
-			err = newBadRequestError(invalidPutRequestInitFieldMessage + ": invalid header field: " + err.Error()) // defer
-			return s.sendStatusPutResponse(gStream, err, reqFirst)
-		}
-
-		if v := req.GetMetaHeader().GetVersion(); streamMustBeOrdered(v) {
-			ps.streamID = initPart.GetStreamId()
-			if ps.streamID == 0 {
-				err = newBadRequestError(invalidPutRequestInitFieldMessage + ": invalid zero stream ID") // defer
-				return s.sendStatusPutResponse(gStream, err, reqFirst)
-			}
-		}
-
-		err = s.checkContainerRevision(initPart.GetContainerRevision(), cnrID)
-		if err != nil {
-			return s.sendStatusPutResponse(gStream, err, reqFirst)
-		}
-
-		var objID oid.ID
-		objID, err = fetchOptionalObjectID(initPart.ObjectId)
-		if err != nil {
-			err = newBadRequestError(invalidPutRequestInitFieldMessage + ": invalid header field: " + err.Error()) // defer
-			return s.sendStatusPutResponse(gStream, err, reqFirst)
-		}
-
-		op, verb, verbV1 := acl.OpObjectPut, sessionv2.VerbObjectPut, session.VerbObjectPut
-		tombstone := initPart.GetHeader().GetObjectType() == protoobject.ObjectType_TOMBSTONE
-		if tombstone {
-			// such objects are specific - saving them is essentially the removal of other
-			// objects
-			op, verb, verbV1 = acl.OpObjectDelete, sessionv2.VerbObjectDelete, session.VerbObjectDelete
-		}
-
-		// another error variable to not shadow err used in defer
-		reqMD, metaHdrErr := s.handleRequestMetaHeader(req.MetaHeader, verb, verbV1, cnrID, objID)
-		if metaHdrErr != nil {
-			err = metaHdrErr // defer
-			return s.sendStatusPutResponse(gStream, err, reqFirst)
-		}
-
-		// another error variable to not shadow err used in defer
-		if reqInfo, objOwner, infoErr := s.reqInfoProc.PutRequestToInfo(ctx, req, initPart, cnrID, op, reqMD.tokens); infoErr != nil {
-			if !errors.Is(infoErr, aclsvc.ErrSkipRequest) {
-				err = infoErr
-				if !errors.Is(err, apistatus.Error) {
-					err = newBadRequestError(err.Error()) // defer
-				}
-				return s.sendStatusPutResponse(gStream, err, reqFirst)
-			}
-		} else {
-			if !s.aclChecker.CheckBasicACL(reqInfo) || !s.aclChecker.StickyBitCheck(reqInfo, objOwner) {
-				err = basicACLErr(reqInfo) // needed for defer
-				return s.sendStatusPutResponse(gStream, err, reqFirst)
-			}
-			err = s.aclChecker.CheckEACL(ctx, req, cnrID, objID, reqInfo)
-			if err != nil && !errors.Is(err, aclsvc.ErrNotMatched) { // Not matched -> follow basic ACL.
-				err = eACLErr(reqInfo, err) // needed for defer
-				return s.sendStatusPutResponse(gStream, err, reqFirst)
-			}
-		}
-
-		if err = ps.forwardInitRequest(req, initPart, reqMD); err != nil {
-			return s.sendStatusPutResponse(gStream, err, reqFirst)
 		}
 	}
+
+	if x.server.fsChain.LocalNodeUnderMaintenance() && failOnMaintenance {
+		return apistatus.ErrNodeUnderMaintenance
+	}
+
+	if req.Body == nil {
+		return newBadRequestError(missingRequestBodyMessage)
+	}
+
+	return nil
+}
+
+func (s *Server) put(ctx context.Context, stream protoobject.ObjectService_PutServer, initReq *protoobject.PutRequest) (*protoobject.PutResponse, error) {
+	magicNumber := s.fsChain.ChainMagicNumber()
+
+	// ready TOMBSTONE and LOCK objects sent for local storage are taken, as on
+	// replication: without them the node serves removed objects and removes
+	// locked ones
+	first := initReq.GetBody().GetInit()
+	typ := first.GetHeader().GetObjectType()
+	failOnMaintenance := initReq.GetMetaHeader().GetTtl() != 1 || first.GetSignature() == nil ||
+		typ != protoobject.ObjectType_TOMBSTONE && typ != protoobject.ObjectType_LOCK
+
+	err := s.verifyHeadingPutRequest(ctx, initReq, magicNumber, failOnMaintenance)
+	if err != nil {
+		return nil, err
+	}
+
+	var initPart *protoobject.PutRequest_Body_Init
+
+	switch v := initReq.GetBody().GetObjectPart().(type) {
+	default:
+		return nil, fmt.Errorf("invalid object put stream part type %T", v)
+	case *protoobject.PutRequest_Body_Init_:
+		if v.Init == nil {
+			return nil, newBadRequestError(invalidRequestBodyMessage + ": missing init field")
+		}
+		initPart = v.Init
+	}
+
+	hdr := initPart.Header
+	if hdr == nil {
+		return nil, newBadRequestError(invalidPutRequestInitFieldMessage + ": missing header field")
+	}
+
+	var cnrID cid.ID
+	cnrID, err = fetchRequiredContainerID(hdr.ContainerId)
+	if err != nil {
+		return nil, newBadRequestError(invalidPutRequestInitFieldMessage + ": invalid header field: " + err.Error())
+	}
+
+	if v := initReq.GetMetaHeader().GetVersion(); streamMustBeOrdered(v) {
+		if initPart.StreamId == 0 {
+			return nil, newBadRequestError(invalidPutRequestInitFieldMessage + ": invalid zero stream ID")
+		}
+	}
+
+	err = s.checkContainerRevision(initPart.GetContainerRevision(), cnrID)
+	if err != nil {
+		return nil, err
+	}
+
+	var objID oid.ID
+	objID, err = fetchOptionalObjectID(initPart.ObjectId)
+	if err != nil {
+		return nil, newBadRequestError(invalidPutRequestInitFieldMessage + ": invalid header field: " + err.Error())
+	}
+
+	op, verb, verbV1 := acl.OpObjectPut, sessionv2.VerbObjectPut, session.VerbObjectPut
+	tombstone := initPart.GetHeader().GetObjectType() == protoobject.ObjectType_TOMBSTONE
+	if tombstone {
+		// such objects are specific - saving them is essentially the removal of other
+		// objects
+		op, verb, verbV1 = acl.OpObjectDelete, sessionv2.VerbObjectDelete, session.VerbObjectDelete
+	}
+
+	reqMD, err := s.handleRequestMetaHeader(initReq.MetaHeader, verb, verbV1, cnrID, objID)
+	if err != nil {
+		return nil, err
+	}
+
+	if reqInfo, objOwner, err := s.reqInfoProc.PutRequestToInfo(ctx, initReq, initPart, cnrID, op, reqMD.tokens); err != nil {
+		if !errors.Is(err, aclsvc.ErrSkipRequest) {
+			if !errors.Is(err, apistatus.Error) {
+				err = newBadRequestError(err.Error())
+			}
+			return nil, err
+		}
+	} else {
+		if !s.aclChecker.CheckBasicACL(reqInfo) || !s.aclChecker.StickyBitCheck(reqInfo, objOwner) {
+			return nil, basicACLErr(reqInfo)
+		}
+		err = s.aclChecker.CheckEACL(ctx, initReq, cnrID, objID, reqInfo)
+		if err != nil && !errors.Is(err, aclsvc.ErrNotMatched) { // Not matched -> follow basic ACL.
+			return nil, eACLErr(reqInfo, err)
+		}
+	}
+
+	mo := &protoobject.Object{
+		ObjectId:  initPart.ObjectId,
+		Signature: initPart.Signature,
+		Header:    initPart.Header,
+	}
+	var obj = new(object.Object)
+	err = obj.FromProtoMessage(mo)
+	if err != nil {
+		return nil, err
+	}
+
+	ps := &putStream{
+		server:     s,
+		ctx:        ctx,
+		grpcStream: stream,
+		initReq:    initReq,
+		streamID:   initPart.StreamId,
+	}
+
+	ps.base, err = s.handlers.Put(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var p putsvc.PutInitPrm
+	p.WithCommonPrm(objutil.CommonPrmFromRequest(reqMD.ttl, reqMD.tokens))
+	p.WithObject(obj)
+	p.WithRelay(ps.sendToRemoteNode)
+	if err = ps.base.Init(&p); err != nil {
+		return nil, fmt.Errorf("could not init object put stream: %w", err)
+	}
+
+	ln := initPart.Header.GetPayloadLength()
+
+	// Max is a special value defined in the protocol. Zero is also treated as
+	// unknown because server never prohibited such requests, but clients often
+	// forgot to explicitly set the value.
+	ps.knownPayloadLength = ln > 0 && ln != math.MaxUint64
+	if ps.knownPayloadLength {
+		ps.expBytes = ln
+	}
+
+	sealedObj := initPart.Signature != nil
+	if !sealedObj {
+		return ps.copyPayload(false, magicNumber, failOnMaintenance)
+	}
+
+	if ln == math.MaxUint64 {
+		return nil, putsvc.ErrExceedingMaxSize
+	}
+
+	if m := ps.base.MaxObjectSize(); ps.expBytes > m {
+		return nil, putsvc.ErrExceedingMaxSize
+	}
+
+	return ps.copyPayload(true, magicNumber, failOnMaintenance)
+}
+
+func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
+	ctx := gStream.Context()
+	t := time.Now()
+	var err error
+
+	defer func() { s.pushOpExecResult(stat.MethodObjectPut, err, t) }()
+
+	req, err := gStream.Recv()
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			err = errors.New("empty stream")
+		}
+		return s.sendStatusPutResponse(gStream, err, nil)
+	}
+
+	resp, err := s.put(ctx, gStream, req)
+
+	sendErr := s.sendPutResponse(gStream, resp, err, req)
+	if err == nil {
+		err = sendErr // defer
+	}
+	return sendErr
 }
 
 func (s *Server) signDeleteResponse(resp *protoobject.DeleteResponse, err error, req *protoobject.DeleteRequest) *protoobject.DeleteResponse {
