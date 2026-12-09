@@ -55,6 +55,7 @@ func init() {
 	_ = cobra.MarkFlagRequired(createCmd.Flags(), ownerFlag)
 	_ = cobra.MarkFlagRequired(createCmd.Flags(), outFlag)
 	createCmd.MarkFlagsOneRequired(commonflags.ExpireAt, commonflags.Lifetime)
+	createCmd.MarkFlagsMutuallyExclusive(commonflags.ExpireAt, commonflags.Lifetime)
 }
 
 func createToken(cmd *cobra.Command, _ []string) error {
