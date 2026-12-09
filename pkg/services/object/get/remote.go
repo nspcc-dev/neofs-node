@@ -49,7 +49,7 @@ func (exec *execCtx) processNode(info netmap.NodeInfo) bool {
 				exec.writeCollectedObject()
 			}
 		}
-	case errors.Is(err, apistatus.Error) && !errors.Is(err, apistatus.ErrObjectNotFound):
+	case errors.Is(err, apistatus.Error) && !errors.Is(err, apistatus.ErrObjectNotFound) && !errors.Is(err, apistatus.ErrNodeUnderMaintenance):
 		exec.status = statusAPIResponse
 		exec.err = err
 	case errors.As(err, &errSplitInfo):

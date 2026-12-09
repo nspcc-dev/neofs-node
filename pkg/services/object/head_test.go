@@ -23,6 +23,7 @@ import (
 	iprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
 	"github.com/nspcc-dev/neofs-sdk-go/proto/refs"
 	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
+	protostatus "github.com/nspcc-dev/neofs-sdk-go/proto/status"
 	usertest "github.com/nspcc-dev/neofs-sdk-go/user/test"
 	"github.com/nspcc-dev/neofs-sdk-go/version"
 	"github.com/stretchr/testify/require"
@@ -186,6 +187,22 @@ func TestServer_Head_Remote(t *testing.T) {
 
 		srv := New(handlers, fsChain, nil, nil, signer.ECDSAPrivateKey, mtrc, aclChecker, reqInfoExt, nil, fixedFutureTimeProvider{}, zap.NewNop())
 
+		newHeaderHeadResponse := func(obj *object.Object) *protoobject.HeadResponse {
+			objMsg := obj.ProtoMessage()
+			return &protoobject.HeadResponse{
+				Body: &protoobject.HeadResponse_Body{
+					Head: &protoobject.HeadResponse_Body_Header{
+						Header: &protoobject.HeaderWithSignature{
+							Header:    objMsg.Header,
+							Signature: objMsg.Signature,
+						},
+					},
+				},
+				MetaHeader:   nestMetaHeader(newBlankMetaHeader(), 5),
+				VerifyHeader: newAnyVerificationHeader(),
+			}
+		}
+
 		t.Run("header", func(t *testing.T) {
 			const payloadLen = 100 << 10
 			obj := object.New(cnr, signer.ID)
@@ -202,23 +219,7 @@ func TestServer_Head_Remote(t *testing.T) {
 			req.MetaHeader.Ttl = 2
 			signHeadRequest(t, req, signer)
 
-			objMsg := obj.ProtoMessage()
-
-			metaHdr := newBlankMetaHeader()
-			metaHdr = nestMetaHeader(metaHdr, 5)
-
-			resp := &protoobject.HeadResponse{
-				Body: &protoobject.HeadResponse_Body{
-					Head: &protoobject.HeadResponse_Body_Header{
-						Header: &protoobject.HeaderWithSignature{
-							Header:    objMsg.Header,
-							Signature: objMsg.Signature,
-						},
-					},
-				},
-				MetaHeader:   metaHdr,
-				VerifyHeader: newAnyVerificationHeader(),
-			}
+			resp := newHeaderHeadResponse(obj)
 
 			mockConns.setConn(nodes[1], newFixedHeadResponseConn(t, resp))
 
@@ -258,6 +259,30 @@ func TestServer_Head_Remote(t *testing.T) {
 			gotResp, err := callHead(t, srv, req)
 			require.NoError(t, err)
 			require.True(t, proto.Equal(resp, gotResp))
+		})
+
+		t.Run("node under maintenance", func(t *testing.T) {
+			repSrv, repNodes, repConns := newREPContainerServer(t, signer.ECDSAPrivateKey, func(svc *getsvc.Service) Handlers {
+				return headOnlyHandler{svc: svc}
+			})
+
+			maintResp := &protoobject.HeadResponse{
+				MetaHeader: &protosession.ResponseMetaHeader{
+					Status: &protostatus.Status{Code: protostatus.NodeUnderMaintenance},
+				},
+			}
+			repConns.setConn(repNodes[1], newFixedHeadResponseConn(t, maintResp))
+
+			req := newUnsignedLocalHeadRequest(version.Current(), obj.Address())
+			req.MetaHeader.Ttl = 2
+			signHeadRequest(t, req, signer)
+
+			hdrResp := newHeaderHeadResponse(obj)
+			repConns.setConn(repNodes[2], newFixedHeadResponseConn(t, hdrResp))
+
+			gotResp, err := callHead(t, repSrv, req)
+			require.NoError(t, err)
+			require.True(t, proto.Equal(hdrResp, gotResp))
 		})
 	})
 }

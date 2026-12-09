@@ -265,7 +265,7 @@ func (p Prm) RangeMode() blobstor.PayloadRangeMode {
 // The f should return:
 //   - response buffer and object header protobuf without an error on OK
 //   - [object.SplitInfoError] on OK with corresponding body field
-//   - [apistatus.ErrObjectNotFound] on 404 status
+//   - [apistatus.ErrObjectNotFound] on 404 status or if the node is under maintenance
 //   - (respBuf, iprotobuf.BuffersSlice{}, nil) on other API statuses
 //   - any transport error
 //
@@ -288,7 +288,7 @@ func (p *HeadPrm) SetSubmitHeadResponseFunc(f SubmitHeadResponseFunc) {
 //
 // The f should return:
 //   - nil on completed object transmission
-//   - [apistatus.ErrObjectNotFound] on 404 status
+//   - [apistatus.ErrObjectNotFound] on 404 status or if the node is under maintenance
 //   - nil on other API statuses
 //   - any other transport/protocol error otherwise
 //
