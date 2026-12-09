@@ -16,23 +16,16 @@ func (w *putSvcWrapper) put(exec *execCtx) (*oid.ID, error) {
 		return nil, err
 	}
 
-	payload := exec.tombstoneObj.Payload()
-
 	initPrm := new(putsvc.PutInitPrm).
 		WithCommonPrm(exec.commonParameters()).
-		WithObject(exec.tombstoneObj.CutPayload())
+		WithObject(exec.tombstoneObj)
 
 	err = streamer.Init(initPrm)
 	if err != nil {
 		return nil, err
 	}
 
-	err = streamer.SendChunk(new(putsvc.PutChunkPrm).WithChunk(payload))
-	if err != nil {
-		return nil, err
-	}
-
-	id, err := streamer.Close()
+	id, err := streamer.FinishEmpty()
 	if err != nil && !errors.Is(err, apistatus.ErrIncomplete) {
 		return nil, err
 	}
