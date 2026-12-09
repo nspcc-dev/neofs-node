@@ -176,14 +176,12 @@ func NewService(neoFSNet NeoFSNetwork, m *meta.Meta, q QuotaLimiter, p PaymentCh
 	}
 }
 
-func (p *Service) Put(ctx context.Context, prm PutPrm) (oid.ID, error) {
-	s := &Streamer{
+func (p *Service) Put(ctx context.Context) (*Streamer, error) {
+	return &Streamer{
 		cfg:      p.cfg,
 		ctx:      ctx,
 		neoFSNet: p.neoFSNet,
-	}
-
-	return s.put(&prm)
+	}, nil
 }
 
 func WithKeyStorage(v *objutil.KeyStorage) Option {

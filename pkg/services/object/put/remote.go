@@ -9,7 +9,6 @@ import (
 	"slices"
 	"sync"
 
-	iobject "github.com/nspcc-dev/neofs-node/internal/object"
 	islices "github.com/nspcc-dev/neofs-node/internal/slices"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/util"
@@ -140,7 +139,7 @@ func encodeReplicateV1Request(signer neofscrypto.Signer, id oid.ID, hdr []byte, 
 
 	payloadLen := islices.TwoDimSliceElementCount(payloadChunks)
 
-	payloadTagLen := iobject.CalculatePayloadFieldTagLength(uint64(payloadLen))
+	payloadTagLen := protoencoding.SizeVarint(protoobject.FieldObjectPayload, uint64(payloadLen))
 
 	objLen := len(hdr) + payloadTagLen + payloadLen
 
@@ -158,9 +157,14 @@ func encodeReplicateV1Request(signer neofscrypto.Signer, id oid.ID, hdr []byte, 
 
 	reqBuf := *reqBufItem
 
-	off := protoencoding.WriteTagAndLength(reqBuf, protoobject.FieldReplicateRequestObject, objLen)
+	var off int
+	if objLen > 0 {
+		off = protoencoding.WriteTagAndLength(reqBuf, protoobject.FieldReplicateRequestObject, objLen)
+	}
 
-	off += protoencoding.WriteTagAndLength(reqBuf[off:], protoobject.FieldObjectPayload, payloadLen)
+	if payloadLen > 0 {
+		off += protoencoding.WriteTagAndLength(reqBuf[off:], protoobject.FieldObjectPayload, payloadLen)
+	}
 
 	writeSigFn := func(buf []byte) int {
 		return protorefs.WriteSignature(buf, pubKey, sig, sigScheme)

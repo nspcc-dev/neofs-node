@@ -162,12 +162,12 @@ func (t *distributedTarget) saveECPartWithProgress(prog *ecProgress, part object
 }
 
 func (t *distributedTarget) _saveECPartWithProgress(prog *ecProgress, hdr object.Object, chunks [][]byte, ruleIdx, partIdx, totalParts int, nodeList []netmap.NodeInfo) error {
-	return t.distributeObject(hdr, chunks, func(hdr object.Object, chunks [][]byte) error {
-		return t.distributeECPart(prog, hdr, chunks, ruleIdx, partIdx, totalParts, nodeList)
+	return t.distributeObject(hdr, hdr.Marshal(), chunks, func(hdr object.Object, hdrBin []byte, chunks [][]byte) error {
+		return t.distributeECPart(prog, hdr, hdrBin, chunks, ruleIdx, partIdx, totalParts, nodeList)
 	})
 }
 
-func (t *distributedTarget) distributeECPart(prog *ecProgress, hdr object.Object, chunks [][]byte, ruleIdx, partIdx, totalParts int, nodeList []netmap.NodeInfo) error {
+func (t *distributedTarget) distributeECPart(prog *ecProgress, hdr object.Object, hdrBin []byte, chunks [][]byte, ruleIdx, partIdx, totalParts int, nodeList []netmap.NodeInfo) error {
 	var replicateV2Req replicateV2InitRequest
 	defer replicateV2Req.reset()
 	var replicateV1Req replicateV1Request
@@ -179,7 +179,7 @@ func (t *distributedTarget) distributeECPart(prog *ecProgress, hdr object.Object
 			continue
 		}
 
-		err := t.saveECPartOnNode(ruleIdx, hdr, chunks, &replicateV2Req, &replicateV1Req, nodeList[i])
+		err := t.saveECPartOnNode(ruleIdx, hdr, hdrBin, chunks, &replicateV2Req, &replicateV1Req, nodeList[i])
 		if err == nil {
 			if prog != nil {
 				prog.submitSuccess()
@@ -202,14 +202,21 @@ func (t *distributedTarget) distributeECPart(prog *ecProgress, hdr object.Object
 	return errors.Join(errECPartPlacement, firstErr)
 }
 
-func (t *distributedTarget) saveECPartOnNode(ruleIdx int, hdr object.Object, chunks [][]byte, replicateV2InitReq *replicateV2InitRequest, replicateV1Req *replicateV1Request, node netmap.NodeInfo) error {
+func (t *distributedTarget) saveECPartOnNode(ruleIdx int, hdr object.Object, encHdr []byte, chunks [][]byte, replicateV2InitReq *replicateV2InitRequest, replicateV1Req *replicateV1Request, node netmap.NodeInfo) error {
 	var n = nodeDesc{
 		info:            node,
 		local:           t.placementIterator.neoFSNet.IsLocalNodePublicKey(node.PublicKey()),
 		placementVector: len(t.containerNodes.PrimaryCounts()) + ruleIdx,
 	}
 
-	return t.sendObject(hdr, chunks, n, replicateV2InitReq, replicateV1Req)
+	return t.sendObject(hdr, encHdr, chunks, n, replicateV2InitReq, replicateV1Req)
+}
+
+func (t *distributedTarget) doNotEncodeOriginalObject(hdr object.Object) bool {
+	if hdr.Type() != object.TypeRegular {
+		return false
+	}
+	return t.ecSplitOnlyObject
 }
 
 func ecNodesForPart(nodeList []netmap.NodeInfo, partIdx, totalParts int) []netmap.NodeInfo {

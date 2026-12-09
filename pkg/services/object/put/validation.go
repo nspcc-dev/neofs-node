@@ -7,15 +7,20 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"io"
 
+	netmapcore "github.com/nspcc-dev/neofs-node/pkg/core/netmap"
 	objectcore "github.com/nspcc-dev/neofs-node/pkg/core/object"
-	"github.com/nspcc-dev/neofs-node/pkg/services/object/internal"
 	"github.com/nspcc-dev/neofs-sdk-go/checksum"
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/container"
+	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
+	"github.com/nspcc-dev/neofs-sdk-go/object/slicer"
+	"github.com/nspcc-dev/neofs-sdk-go/session"
+	sessionv2 "github.com/nspcc-dev/neofs-sdk-go/session/v2"
 	"go.uber.org/zap"
 )
 
@@ -25,7 +30,7 @@ type validatingTarget struct {
 
 	ctx context.Context
 
-	nextTarget internal.Target
+	distributedTarget *distributedTarget
 
 	fmt *objectcore.FormatValidator
 
@@ -44,6 +49,14 @@ type validatingTarget struct {
 	isECPart        bool
 	cachedRepNumber uint64
 	cachedECRules   []netmap.ECRule
+
+	networkState netmapcore.StateDetailed
+
+	sessionSigner  neofscrypto.Signer
+	sessionV2Token *sessionv2.Token
+	sessionV1Token *session.Object
+
+	splitModifier slicer.ModifyObjectFunc
 }
 
 var (
@@ -104,11 +117,6 @@ func (t *validatingTarget) WriteHeader(obj *object.Object) error {
 		return err
 	}
 
-	err = t.nextTarget.WriteHeader(obj)
-	if err != nil {
-		return err
-	}
-
 	// update written bytes
 	//
 	// Note: we MUST NOT add obj.PayloadSize() since obj
@@ -118,44 +126,105 @@ func (t *validatingTarget) WriteHeader(obj *object.Object) error {
 	return nil
 }
 
-func (t *validatingTarget) Write(p []byte) (n int, err error) {
-	chunkLn := uint64(len(p))
+func (t *validatingTarget) copyPayload(readChunkFn ReadChunkFunc) (oid.ID, error) {
+	readCheckedChunkFn := func() ([]byte, error) {
+		chunk, err := readChunkFn()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if err := t.checkFinishedPayload(); err != nil {
+					return nil, err
+				}
+			}
+			return nil, err
+		}
+
+		if err := t.checkChunk(chunk); err != nil {
+			return nil, err
+		}
+
+		return chunk, nil
+	}
+
+	if t.unpreparedObject {
+		var opts slicer.CopyOptions
+		opts.SetObjectPayloadLimit(t.maxPayloadSz)
+		opts.SetCurrentNeoFSEpoch(t.networkState.CurrentEpoch())
+		if t.sessionV2Token != nil {
+			opts.SetSessionV2(*t.sessionV2Token)
+		} else if t.sessionV1Token != nil {
+			opts.SetSession(*t.sessionV1Token)
+		}
+		if t.splitModifier != nil {
+			opts.SetSplitChainModifier(t.splitModifier)
+		}
+
+		return slicer.Copy(t.ctx, *t.cachedHeader, t.sessionSigner, readCheckedChunkFn, t.distributedTarget.handleObject, opts)
+	}
+
+	var chunks [][]byte
+
+	for {
+		chunk, err := readCheckedChunkFn()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return oid.ID{}, fmt.Errorf("read next payload chunk: %w", err)
+		}
+
+		if len(chunk) == 0 {
+			return oid.ID{}, errors.New("read empty chunk without an error")
+		}
+
+		chunks = append(chunks, chunk)
+	}
+
+	err := t.distributedTarget.handleObject(*t.cachedHeader, chunks)
+	if err != nil {
+		if errors.Is(err, apistatus.ErrIncomplete) {
+			return t.cachedHeader.GetID(), err
+		}
+		return oid.ID{}, err
+	}
+
+	return t.cachedHeader.GetID(), nil
+}
+
+func (t *validatingTarget) checkChunk(chunk []byte) (err error) {
+	chunkLn := uint64(len(chunk))
 
 	if !t.unpreparedObject {
 		// check if new chunk will overflow payload size
 		if t.writtenPayload+chunkLn > t.payloadSz {
-			return 0, ErrWrongPayloadSize
+			return ErrWrongPayloadSize
 		}
 
-		_, err = t.hash.Write(p)
+		_, err = t.hash.Write(chunk)
 		if err != nil {
 			return
 		}
 	}
 
-	n, err = t.nextTarget.Write(p)
-	if err == nil {
-		t.writtenPayload += uint64(n)
-	}
+	t.writtenPayload += chunkLn
 
 	err = t.checkQuotaLimits(t.cachedHeader, t.writtenPayload)
 
 	return
 }
 
-func (t *validatingTarget) Close() (oid.ID, error) {
+func (t *validatingTarget) checkFinishedPayload() error {
 	if !t.unpreparedObject {
 		// check payload size correctness
 		if t.payloadSz != t.writtenPayload {
-			return oid.ID{}, ErrWrongPayloadSize
+			return ErrWrongPayloadSize
 		}
 
 		if !bytes.Equal(t.hash.Sum(nil), t.checksum) {
-			return oid.ID{}, fmt.Errorf("(%T) incorrect payload checksum", t)
+			return fmt.Errorf("(%T) incorrect payload checksum", t)
 		}
 	}
 
-	return t.nextTarget.Close()
+	return nil
 }
 
 func (t *validatingTarget) checkQuotaLimits(obj *object.Object, written uint64) error {

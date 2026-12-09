@@ -27,12 +27,7 @@ func (w *putSvcWrapper) put(exec *execCtx) (*oid.ID, error) {
 		return nil, err
 	}
 
-	err = streamer.SendChunk(new(putsvc.PutChunkPrm).WithChunk(payload))
-	if err != nil {
-		return nil, err
-	}
-
-	id, err := streamer.Close()
+	id, err := streamer.SendPayload(payload)
 	if err != nil && !errors.Is(err, apistatus.ErrIncomplete) {
 		return nil, err
 	}
