@@ -113,6 +113,9 @@ type NeoFSNetwork interface {
 	GetEpochBlockByTime(t uint32) (uint32, error)
 }
 
+// ReadChunkFunc reads sequence of data chunks up to [io.EOF].
+type ReadChunkFunc = func() ([]byte, error)
+
 type cfg struct {
 	keyStorage *objutil.KeyStorage
 

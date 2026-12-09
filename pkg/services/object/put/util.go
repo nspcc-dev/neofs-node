@@ -1,11 +1,13 @@
 package putsvc
 
 import (
+	"io"
 	"slices"
 	"strings"
 
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
+	"github.com/nspcc-dev/neofs-sdk-go/object"
 )
 
 func localNodeInSets(n NeoFSNetwork, ss [][]netmap.NodeInfo) bool {
@@ -32,4 +34,24 @@ func newCompletionError(cause error, incomplete bool) error {
 
 func addressLogString(ni netmap.NodeInfo) string {
 	return strings.Join(slices.Collect(ni.NetworkEndpoints()), ", ")
+}
+
+type bytesWriterTo []byte
+
+func (x bytesWriterTo) WriteTo(w io.Writer) (int64, error) {
+	n, err := w.Write(x)
+	return int64(n), err
+}
+
+func concatPayloadChunksIntoObject(header *object.Object, chunks [][]byte) {
+	if len(chunks) == 0 {
+		return
+	}
+
+	if len(chunks) == 1 {
+		header.SetPayload(chunks[0])
+		return
+	}
+
+	header.SetPayload(slices.Concat(chunks...))
 }
