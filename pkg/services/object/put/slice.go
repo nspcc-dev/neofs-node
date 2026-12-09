@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/internal"
 	"github.com/nspcc-dev/neofs-sdk-go/client"
@@ -59,7 +58,7 @@ func newSlicingTarget(
 }
 
 func (x *slicingTarget) WriteHeader(hdr *object.Object) error {
-	var opts slicer.Options
+	var opts slicer.CopyOptions
 	opts.SetObjectPayloadLimit(x.maxObjSize)
 	opts.SetCurrentNeoFSEpoch(x.currentEpoch)
 	if x.sessionTokenV2 != nil {
@@ -69,13 +68,6 @@ func (x *slicingTarget) WriteHeader(hdr *object.Object) error {
 	}
 	if x.splitModifier != nil {
 		opts.SetSplitChainModifier(x.splitModifier)
-	}
-
-	if payloadSize := hdr.PayloadSize(); payloadSize != 0 && payloadSize != math.MaxUint64 {
-		// https://github.com/nspcc-dev/neofs-api/blob/d95228c40283cf6e188073a87a802af7e5dc0a7d/object/types.proto#L93-L95
-		// zero may be explicitly set and be true, but node previously considered zero
-		// value as unknown payload, so we keep this behavior for now
-		opts.SetPayloadSize(payloadSize)
 	}
 
 	var err error

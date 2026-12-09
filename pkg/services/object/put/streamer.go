@@ -12,7 +12,6 @@ import (
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
 	"github.com/nspcc-dev/neofs-node/pkg/services/meta"
-	"github.com/nspcc-dev/neofs-node/pkg/services/object/internal"
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/container"
 	neofsecdsa "github.com/nspcc-dev/neofs-sdk-go/crypto/ecdsa"
@@ -28,7 +27,7 @@ type Streamer struct {
 
 	ctx context.Context
 
-	target internal.Target
+	target *validatingTarget
 
 	relay func(clientcore.MultiAddressClient) error
 
@@ -362,9 +361,9 @@ func cloneNodes(orig [][]netmap.NodeInfo) [][]netmap.NodeInfo {
 	return res
 }
 
-func (p *Streamer) SendChunk(prm *PutChunkPrm) error {
+func (p *Streamer) CopyPayload(readChunkFn ReadChunkFunc) (oid.ID, error) {
 	if p.target == nil {
-		return errNotInit
+		return oid.ID{}, errNotInit
 	}
 
 	if _, err := p.target.Write(prm.chunk); err != nil {

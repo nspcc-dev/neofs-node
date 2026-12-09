@@ -113,6 +113,9 @@ type NeoFSNetwork interface {
 	GetEpochBlockByTime(t uint32) (uint32, error)
 }
 
+// ReadChunkFunc reads sequence of data chunks up to [io.EOF].
+type ReadChunkFunc = func() ([]byte, error)
+
 type cfg struct {
 	keyStorage *objutil.KeyStorage
 
@@ -173,12 +176,14 @@ func NewService(neoFSNet NeoFSNetwork, m *meta.Meta, q QuotaLimiter, p PaymentCh
 	}
 }
 
-func (p *Service) Put(ctx context.Context) (*Streamer, error) {
-	return &Streamer{
+func (p *Service) Put(ctx context.Context, prm PutPrm) (oid.ID, error) {
+	s := &Streamer{
 		cfg:      p.cfg,
 		ctx:      ctx,
 		neoFSNet: p.neoFSNet,
-	}, nil
+	}
+
+	return s.put(&prm)
 }
 
 func WithKeyStorage(v *objutil.KeyStorage) Option {
