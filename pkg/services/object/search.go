@@ -11,6 +11,8 @@ import (
 	inetmap "github.com/nspcc-dev/neofs-node/internal/netmap"
 	islices "github.com/nspcc-dev/neofs-node/internal/slices"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
+	getsvc "github.com/nspcc-dev/neofs-node/pkg/services/object/get"
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
 	"github.com/nspcc-dev/neofs-sdk-go/version"
@@ -77,12 +79,17 @@ func (s *Server) forwardSearchRequest(ctx context.Context, req *protoobject.Sear
 					return err
 				}
 
+				if isMaintenanceResponse(respBuf) {
+					respBuf.Free()
+					return getsvc.ErrUnavailableNode
+				}
+
 				return nil
 			})
 			if err == nil {
 				return respBuf, nil
 			}
-			if !errors.Is(err, clientcore.ErrAllConnectionsSkipped) {
+			if !errors.Is(err, clientcore.ErrAllConnectionsSkipped) && !errors.Is(err, getsvc.ErrUnavailableNode) {
 				return nil, err
 			}
 
@@ -90,7 +97,9 @@ func (s *Server) forwardSearchRequest(ctx context.Context, req *protoobject.Sear
 		}
 	}
 
-	return nil, nil
+	var inc = new(apistatus.Incomplete)
+	inc.SetMessage("no container node is available")
+	return nil, inc
 }
 
 func writeLocalSearchRequestMetaHeader(buf []byte, apiVersion version.Version, validUntil uint64) {

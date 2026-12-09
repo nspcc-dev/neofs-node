@@ -283,6 +283,20 @@ func TestServer_Head_Remote(t *testing.T) {
 			gotResp, err := callHead(t, repSrv, req)
 			require.NoError(t, err)
 			require.True(t, proto.Equal(hdrResp, gotResp))
+
+			t.Run("via outside node", func(t *testing.T) {
+				handlerFSChain.repRules = []uint{1} // nodes[0] is asked first
+				mockConns.setConn(nodes[0], newFixedHeadResponseConn(t, maintResp))
+				mockConns.setConn(nodes[1], newFixedHeadResponseConn(t, hdrResp))
+				t.Cleanup(func() {
+					handlerFSChain.repRules = []uint{uint(len(nodes))}
+					mockConns.setConn(nodes[0], emptyRemoteNode{})
+				})
+
+				gotResp, err := callHead(t, srv, req)
+				require.NoError(t, err)
+				require.True(t, proto.Equal(hdrResp, gotResp))
+			})
 		})
 	})
 }

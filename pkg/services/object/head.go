@@ -183,6 +183,11 @@ func forwardHeadRequest(ctx context.Context, req any, node clientcore.MultiAddre
 			return err
 		}
 
+		if isMaintenanceResponse(respBuf) {
+			respBuf.Free()
+			return getsvc.ErrUnavailableNode
+		}
+
 		return nil
 	})
 	if err != nil {

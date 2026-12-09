@@ -18,7 +18,8 @@ import (
 //
 // If response stream fails, [ErrResponseStreamFailure] is returned.
 //
-// If node is currently unavailable, [ErrUnavailableNode] is returned.
+// If node is currently unavailable or under maintenance, [ErrUnavailableNode]
+// is returned.
 type ForwardRequestFunc func(ctx context.Context, node clientcore.MultiAddressClient) error
 
 func (s *Service) forwardRequest(ctx context.Context, repRules []uint, ecRules []iec.Rule, sortedNodeLists [][]netmap.NodeInfo, op string, forwardRequestFn ForwardRequestFunc) error {

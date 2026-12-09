@@ -551,43 +551,59 @@ func TestServer_Get_Remote(t *testing.T) {
 			require.True(t, slices.EqualFunc(objResps, gotResps, func(resp *protoobject.GetResponse, gotResp *protoobject.GetResponse) bool {
 				return proto.Equal(resp, gotResp)
 			}))
+
+			t.Run("via outside node", func(t *testing.T) {
+				handlerFSChain.repRules = []uint{1} // nodes[0] is asked first
+				mockConns.setConn(nodes[0], newFixedGetResponsesConn(t, []*protoobject.GetResponse{maintResp}))
+				mockConns.setConn(nodes[1], newFixedGetResponsesConn(t, objResps))
+				t.Cleanup(func() {
+					handlerFSChain.repRules = []uint{uint(len(nodes))}
+					mockConns.setConn(nodes[0], emptyRemoteNode{})
+				})
+
+				gotResps := collectGetResponses(t, srv, req)
+				require.Equal(t, len(objResps), len(gotResps))
+				require.True(t, slices.EqualFunc(objResps, gotResps, func(resp *protoobject.GetResponse, gotResp *protoobject.GetResponse) bool {
+					return proto.Equal(resp, gotResp)
+				}))
+			})
 		})
 	})
 
-	t.Run("EC remote empty chunk", func(t *testing.T) {
-		newECServer := func(t *testing.T, dataParts, parityParts uint8, keyPrefix string, basePort int) (*Server, []netmap.NodeInfo, *mockConnections) {
-			t.Helper()
+	newECServer := func(t *testing.T, dataParts, parityParts uint8, keyPrefix string, basePort int) (*Server, []netmap.NodeInfo, *mockConnections) {
+		t.Helper()
 
-			nodes := make([]netmap.NodeInfo, int(dataParts+parityParts))
-			for i := range nodes {
-				nodes[i].SetPublicKey([]byte(keyPrefix + strconv.Itoa(i)))
-				nodes[i].SetNetworkEndpoints("localhost:" + strconv.Itoa(basePort+i))
-			}
-
-			mockConns := newMockConnections()
-			localIdx := len(nodes) - 1
-			mockConns.setConn(nodes[localIdx], emptyRemoteNode{})
-
-			handlerFSChain := mockHandlerFSChain{
-				ecRules:   []iec.Rule{{DataPartNum: dataParts, ParityPartNum: parityParts}},
-				nodeLists: [][]netmap.NodeInfo{nodes},
-				localPub:  nodes[localIdx].PublicKey(),
-			}
-			handler := getsvc.New(&handlerFSChain,
-				getsvc.WithLocalStorageEngine(newSimpleStorage(t, fsChain)),
-				getsvc.WithClientConstructor(mockConns),
-				getsvc.WithKeyStorage(keyStorage),
-			)
-
-			var ecReqInfoExt mockReqInfoExtractor
-			var ecPolicy netmap.PlacementPolicy
-			ecPolicy.SetECRules([]netmap.ECRule{netmap.NewECRule(uint32(dataParts), uint32(parityParts))})
-			ecReqInfoExt.getRequestInfo.Container.SetPlacementPolicy(ecPolicy)
-
-			srv := New(getOnlyHandler{svc: handler}, fsChain, nil, nil, signer.ECDSAPrivateKey, &mtrc, aclChecker, ecReqInfoExt, nil, fixedFutureTimeProvider{}, zap.NewNop())
-			return srv, nodes, mockConns
+		nodes := make([]netmap.NodeInfo, int(dataParts+parityParts))
+		for i := range nodes {
+			nodes[i].SetPublicKey([]byte(keyPrefix + strconv.Itoa(i)))
+			nodes[i].SetNetworkEndpoints("localhost:" + strconv.Itoa(basePort+i))
 		}
 
+		mockConns := newMockConnections()
+		localIdx := len(nodes) - 1
+		mockConns.setConn(nodes[localIdx], emptyRemoteNode{})
+
+		handlerFSChain := mockHandlerFSChain{
+			ecRules:   []iec.Rule{{DataPartNum: dataParts, ParityPartNum: parityParts}},
+			nodeLists: [][]netmap.NodeInfo{nodes},
+			localPub:  nodes[localIdx].PublicKey(),
+		}
+		handler := getsvc.New(&handlerFSChain,
+			getsvc.WithLocalStorageEngine(newSimpleStorage(t, fsChain)),
+			getsvc.WithClientConstructor(mockConns),
+			getsvc.WithKeyStorage(keyStorage),
+		)
+
+		var ecReqInfoExt mockReqInfoExtractor
+		var ecPolicy netmap.PlacementPolicy
+		ecPolicy.SetECRules([]netmap.ECRule{netmap.NewECRule(uint32(dataParts), uint32(parityParts))})
+		ecReqInfoExt.getRequestInfo.Container.SetPlacementPolicy(ecPolicy)
+
+		srv := New(getOnlyHandler{svc: handler}, fsChain, nil, nil, signer.ECDSAPrivateKey, &mtrc, aclChecker, ecReqInfoExt, nil, fixedFutureTimeProvider{}, zap.NewNop())
+		return srv, nodes, mockConns
+	}
+
+	t.Run("EC remote empty chunk", func(t *testing.T) {
 		t.Run("first part", func(t *testing.T) {
 			srv, nodes, mockConns := newECServer(t, 1, 1, "ec_pub_", 9190)
 
@@ -683,6 +699,86 @@ func TestServer_Get_Remote(t *testing.T) {
 			require.Nil(t, resps[2].Body)
 			require.NotZero(t, resps[2].GetMetaHeader().GetStatus().GetCode())
 			require.Contains(t, resps[2].GetMetaHeader().GetStatus().GetMessage(), "empty data chunk")
+		})
+	})
+
+	t.Run("EC remote node under maintenance", func(t *testing.T) {
+		maintResp := &protoobject.GetResponse{
+			MetaHeader: &protosession.ResponseMetaHeader{
+				Status: &status.Status{Code: status.NodeUnderMaintenance},
+			},
+		}
+
+		ecObj := *object.New(cnr, signer.ID)
+		ecObj.SetPayload([]byte("part0part1"))
+		ecObj.SetPayloadSize(uint64(len(ecObj.Payload())))
+		require.NoError(t, ecObj.SetVerificationFields(signer))
+
+		req := newUnsignedLocalGetRequest(version.Current(), ecObj.Address())
+		req.MetaHeader.Ttl = 2
+		signGetRequest(t, req, signer)
+
+		newPartResponses := func(t testing.TB, payload []byte) []*protoobject.GetResponse {
+			t.Helper()
+
+			part, err := iec.FormObjectForECPart(signer, ecObj, payload, iec.PartInfo{RuleIndex: 0, Index: 0})
+			require.NoError(t, err)
+			partMsg := part.ProtoMessage()
+
+			return []*protoobject.GetResponse{
+				{
+					Body: &protoobject.GetResponse_Body{
+						ObjectPart: &protoobject.GetResponse_Body_Init_{
+							Init: &protoobject.GetResponse_Body_Init{
+								ObjectId:  partMsg.ObjectId,
+								Signature: partMsg.Signature,
+								Header:    partMsg.Header,
+							},
+						},
+					},
+					MetaHeader:   newBlankMetaHeader(),
+					VerifyHeader: newAnyVerificationHeader(),
+				},
+				{
+					Body: &protoobject.GetResponse_Body{
+						ObjectPart: &protoobject.GetResponse_Body_Chunk{Chunk: payload},
+					},
+				},
+			}
+		}
+
+		t.Run("first part", func(t *testing.T) {
+			srv, nodes, mockConns := newECServer(t, 1, 2, "ec_mnt_pub_", 9490)
+
+			// nodes[1] follows nodes[0] in the sequence of the part
+			mockConns.setConn(nodes[0], newFixedGetResponsesConn(t, []*protoobject.GetResponse{maintResp}))
+			mockConns.setConn(nodes[1], newFixedGetResponsesConn(t, newPartResponses(t, ecObj.Payload())))
+
+			resps := collectGetResponses(t, srv, req)
+			require.Len(t, resps, 2)
+			require.NotNil(t, resps[0].GetBody().GetInit())
+			require.Equal(t, ecObj.Payload(), resps[1].GetBody().GetChunk())
+		})
+
+		t.Run("range part", func(t *testing.T) {
+			srv, nodes, mockConns := newECServer(t, 2, 2, "ec_mnt_rng_pub_", 9590)
+
+			// nodes[2] follows nodes[1] in the sequence of the 2nd part
+			mockConns.setConn(nodes[0], newFixedGetResponsesConn(t, newPartResponses(t, []byte("part0"))))
+			mockConns.setConn(nodes[1], newFixedGetResponsesConn(t, []*protoobject.GetResponse{maintResp}))
+			mockConns.setConn(nodes[2], newFixedGetResponsesConn(t, []*protoobject.GetResponse{
+				{
+					Body: &protoobject.GetResponse_Body{
+						ObjectPart: &protoobject.GetResponse_Body_Chunk{Chunk: []byte("part1")},
+					},
+				},
+			}))
+
+			resps := collectGetResponses(t, srv, req)
+			require.Len(t, resps, 3)
+			require.NotNil(t, resps[0].GetBody().GetInit())
+			require.Equal(t, []byte("part0"), resps[1].GetBody().GetChunk())
+			require.Equal(t, []byte("part1"), resps[2].GetBody().GetChunk())
 		})
 	})
 }

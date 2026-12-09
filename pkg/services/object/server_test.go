@@ -22,6 +22,7 @@ import (
 	"github.com/nspcc-dev/neo-go/pkg/smartcontract/trigger"
 	"github.com/nspcc-dev/neo-go/pkg/vm/stackitem"
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
+	igrpc "github.com/nspcc-dev/neofs-node/internal/grpc"
 	"github.com/nspcc-dev/neofs-node/internal/testutil"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
 	objectcore "github.com/nspcc-dev/neofs-node/pkg/core/object"
@@ -58,6 +59,7 @@ import (
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
 	"github.com/nspcc-dev/neofs-sdk-go/proto/refs"
 	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
+	protostatus "github.com/nspcc-dev/neofs-sdk-go/proto/status"
 	"github.com/nspcc-dev/neofs-sdk-go/reputation"
 	"github.com/nspcc-dev/neofs-sdk-go/session"
 	sessionv2 "github.com/nspcc-dev/neofs-sdk-go/session/v2"
@@ -67,6 +69,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/mem"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -1130,7 +1133,11 @@ type mockGRPCConn struct {
 }
 
 func (x *mockGRPCConn) ForAnyGRPCConn(ctx context.Context, f func(context.Context, *grpc.ClientConn) error) error {
-	return f(ctx, x.conn)
+	err := f(ctx, x.conn)
+	if errors.Is(err, clientcore.ErrSkipConnection) {
+		return clientcore.ErrAllConnectionsSkipped
+	}
+	return err
 }
 
 func newREPContainerServer(t *testing.T, key ecdsa.PrivateKey, handlers func(*getsvc.Service) Handlers) (*Server, []netmap.NodeInfo, *mockConnections) {
@@ -1157,4 +1164,65 @@ func newREPContainerServer(t *testing.T, key ecdsa.PrivateKey, handlers func(*ge
 	srv := New(handlers(svc), fsChain, nil, nil, key, nopMetrics{}, nopACLChecker{}, nopReqInfoExtractor{}, nil, fixedFutureTimeProvider{}, zap.NewNop())
 
 	return srv, nodes, conns
+}
+
+func newFixedSearchResponseConn(t *testing.T, resp *protoobject.SearchV2Response) clientcore.MultiAddressClient {
+	return newRawServiceOnlyConn(t, &grpc.ServiceDesc{
+		ServiceName: protoobject.ObjectService_ServiceDesc.ServiceName,
+		Methods: []grpc.MethodDesc{
+			{
+				MethodName: "SearchV2",
+				Handler: func(_ any, _ context.Context, _ func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
+					return resp, nil
+				},
+			},
+		},
+	})
+}
+
+func TestServer_ProcessSearch_Forwarded(t *testing.T) {
+	maintResp := &protoobject.SearchV2Response{
+		MetaHeader: &protosession.ResponseMetaHeader{
+			Status: &protostatus.Status{Code: protostatus.NodeUnderMaintenance},
+		},
+	}
+	resp := &protoobject.SearchV2Response{
+		Body: &protoobject.SearchV2Response_Body{
+			Result: []*protoobject.SearchV2Response_OIDWithMeta{
+				{Id: oidtest.ID().ProtoMessage()},
+			},
+		},
+	}
+
+	nodes := make([]netmap.NodeInfo, 2)
+	for i := range nodes {
+		nodes[i].SetPublicKey(fmt.Appendf(nil, "pub_%d", i))
+	}
+
+	// one node per set, so nodes[0] is asked first
+	fsChain := &testFSChain{containerNodes: [][]netmap.NodeInfo{nodes[:1], nodes[1:]}}
+	conns := newMockConnections()
+	conns.setConn(nodes[0], newFixedSearchResponseConn(t, maintResp))
+	srv := New(noCallObjectService{}, fsChain, nil, nil, neofscryptotest.Signer().ECDSAPrivateKey, nopMetrics{}, nopACLChecker{}, nopReqInfoExtractor{}, conns, fixedFutureTimeProvider{}, zap.NewNop())
+
+	req := &protoobject.SearchV2Request{Body: &protoobject.SearchV2Request_Body{Version: 1, Count: 1}}
+
+	t.Run("node under maintenance", func(t *testing.T) {
+		conns.setConn(nodes[1], newFixedSearchResponseConn(t, resp))
+
+		_, _, err := srv.ProcessSearch(t.Context(), req, false, true, cidtest.ID())
+		respBuf, ok := errors.AsType[igrpc.MemBufferSliceError](err)
+		require.True(t, ok, err)
+
+		var gotResp protoobject.SearchV2Response
+		require.NoError(t, proto.Unmarshal(mem.BufferSlice(respBuf).Materialize(), &gotResp))
+		require.True(t, proto.Equal(resp, &gotResp))
+	})
+
+	t.Run("all nodes under maintenance", func(t *testing.T) {
+		conns.setConn(nodes[1], newFixedSearchResponseConn(t, maintResp))
+
+		_, _, err := srv.ProcessSearch(t.Context(), req, false, true, cidtest.ID())
+		require.ErrorIs(t, err, apistatus.ErrIncomplete)
+	})
 }
