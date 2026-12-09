@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -132,32 +131,7 @@ func (t *distributedTarget) formAndSaveObjectForECPart(prog *ecProgress, signer 
 		return err
 	}
 
-	var encObj encodedObject
-	// similar to pkg/services/object/put/distributed.go:95
-	if t.localNodeInContainer {
-		payloadLen := partObj.PayloadSize()
-		if payloadLen > math.MaxInt {
-			return fmt.Errorf("too big payload of physically stored for this server %d > %d", payloadLen, math.MaxInt)
-		}
-
-		hdr := partObj
-		hdr.SetPayload(nil)
-
-		if t.localOnly {
-			encObj, err = encodeObjectWithoutPayload(hdr, int(payloadLen))
-		} else {
-			encObj, err = encodeReplicateRequestWithoutPayload(t.localNodeSigner, hdr, int(payloadLen), t.metainfoConsistencyAttr != "")
-		}
-		if err != nil {
-			return fmt.Errorf("encode object into binary: %w", err)
-		}
-
-		defer putPayload(encObj.b)
-
-		encObj.b = append(encObj.b, partObj.Payload()...)
-	}
-
-	if err := t.saveECPartWithProgress(prog, partObj, encObj, ruleIdx, partIdx, len(payloadParts), nodeList); err != nil {
+	if err := t.saveECPartWithProgress(prog, partObj, ruleIdx, partIdx, len(payloadParts), nodeList); err != nil {
 		return fmt.Errorf("save part object: %w", err)
 	}
 
@@ -176,21 +150,28 @@ func formObjectForECPart(signer neofscrypto.Signer, obj object.Object, ruleIdx, 
 	return partObj, nil
 }
 
-func (t *distributedTarget) saveECPart(part object.Object, encObj encodedObject, ruleIdx, partIdx, totalParts int, nodeList []netmap.NodeInfo) error {
-	return t.distributeObject(part, encObj, func(obj object.Object, encObj encodedObject) error {
-		return t.distributeECPart(nil, obj, encObj, ruleIdx, partIdx, totalParts, nodeList)
+func (t *distributedTarget) saveECPart(hdr object.Object, chunks [][]byte, ruleIdx, partIdx, totalParts int, nodeList []netmap.NodeInfo) error {
+	return t._saveECPartWithProgress(nil, hdr, chunks, ruleIdx, partIdx, totalParts, nodeList)
+}
+
+func (t *distributedTarget) saveECPartWithProgress(prog *ecProgress, part object.Object, ruleIdx, partIdx, totalParts int, nodeList []netmap.NodeInfo) error {
+	payload := part.Payload()
+	part.SetPayload(nil)
+
+	return t._saveECPartWithProgress(prog, part, [][]byte{payload}, ruleIdx, partIdx, totalParts, nodeList)
+}
+
+func (t *distributedTarget) _saveECPartWithProgress(prog *ecProgress, hdr object.Object, chunks [][]byte, ruleIdx, partIdx, totalParts int, nodeList []netmap.NodeInfo) error {
+	return t.distributeObject(hdr, chunks, func(hdr object.Object, chunks [][]byte) error {
+		return t.distributeECPart(prog, hdr, chunks, ruleIdx, partIdx, totalParts, nodeList)
 	})
 }
 
-func (t *distributedTarget) saveECPartWithProgress(prog *ecProgress, part object.Object, encObj encodedObject, ruleIdx, partIdx, totalParts int, nodeList []netmap.NodeInfo) error {
-	return t.distributeObject(part, encObj, func(obj object.Object, encObj encodedObject) error {
-		return t.distributeECPart(prog, obj, encObj, ruleIdx, partIdx, totalParts, nodeList)
-	})
-}
-
-func (t *distributedTarget) distributeECPart(prog *ecProgress, part object.Object, enc encodedObject, ruleIdx, partIdx, totalParts int, nodeList []netmap.NodeInfo) error {
+func (t *distributedTarget) distributeECPart(prog *ecProgress, hdr object.Object, chunks [][]byte, ruleIdx, partIdx, totalParts int, nodeList []netmap.NodeInfo) error {
 	var replicateV2Req replicateV2InitRequest
 	defer replicateV2Req.reset()
+	var replicateV1Req replicateV1Request
+	defer replicateV1Req.reset()
 
 	var firstErr error
 	for i := range iec.NodeSequenceForPart(partIdx, totalParts, len(nodeList)) {
@@ -198,7 +179,7 @@ func (t *distributedTarget) distributeECPart(prog *ecProgress, part object.Objec
 			continue
 		}
 
-		err := t.saveECPartOnNode(ruleIdx, part, enc, &replicateV2Req, nodeList[i])
+		err := t.saveECPartOnNode(ruleIdx, hdr, chunks, &replicateV2Req, &replicateV1Req, nodeList[i])
 		if err == nil {
 			if prog != nil {
 				prog.submitSuccess()
@@ -221,21 +202,14 @@ func (t *distributedTarget) distributeECPart(prog *ecProgress, part object.Objec
 	return errors.Join(errECPartPlacement, firstErr)
 }
 
-func (t *distributedTarget) saveECPartOnNode(ruleIdx int, obj object.Object, enc encodedObject, replicateV2InitReq *replicateV2InitRequest, node netmap.NodeInfo) error {
+func (t *distributedTarget) saveECPartOnNode(ruleIdx int, hdr object.Object, chunks [][]byte, replicateV2InitReq *replicateV2InitRequest, replicateV1Req *replicateV1Request, node netmap.NodeInfo) error {
 	var n = nodeDesc{
 		info:            node,
 		local:           t.placementIterator.neoFSNet.IsLocalNodePublicKey(node.PublicKey()),
 		placementVector: len(t.containerNodes.PrimaryCounts()) + ruleIdx,
 	}
 
-	return t.sendObject(obj, enc, n, replicateV2InitReq)
-}
-
-func (t *distributedTarget) doNotEncodeOriginalObject(hdr *object.Object) bool {
-	if hdr.Type() != object.TypeRegular {
-		return false
-	}
-	return t.ecSplitOnlyObject
+	return t.sendObject(hdr, chunks, n, replicateV2InitReq, replicateV1Req)
 }
 
 func ecNodesForPart(nodeList []netmap.NodeInfo, partIdx, totalParts int) []netmap.NodeInfo {

@@ -1,6 +1,7 @@
 package putsvc
 
 import (
+	"io"
 	"slices"
 	"strings"
 
@@ -32,4 +33,11 @@ func newCompletionError(cause error, incomplete bool) error {
 
 func addressLogString(ni netmap.NodeInfo) string {
 	return strings.Join(slices.Collect(ni.NetworkEndpoints()), ", ")
+}
+
+type bytesWriterTo []byte
+
+func (x bytesWriterTo) WriteTo(w io.Writer) (int64, error) {
+	n, err := w.Write(x)
+	return int64(n), err
 }

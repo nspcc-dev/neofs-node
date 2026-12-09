@@ -8,8 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -87,7 +85,6 @@ type distributedTarget struct {
 
 	placementIterator placementIterator
 
-	obj     *object.Object
 	fsState netmapcore.StateDetailed
 
 	cnrClient               *chaincontainer.Client
@@ -104,7 +101,7 @@ type distributedTarget struct {
 	// - object if localOnly
 	// - replicate request if localNodeInContainer
 	// - payload otherwise
-	encodedObject encodedObject
+	encodedHeader []byte
 
 	relay func(nodeDesc) error
 
@@ -124,14 +121,13 @@ type distributedTarget struct {
 	// When request means node-side EC encoding, ecRules is non-empty,
 	// original object payload is stored in objectPayload and payload
 	// objects are stored in encodedECParts.
-	ecPart             iec.PartInfo
-	ecSplitOnlyObject  bool // if true, encodedECParts are the only payload to PUT
-	ecRules            []iec.Rule
-	ecMinPartNums      []uint32 // indexed by EC rule, zero requires all parts
-	payloadAlreadyRead bool
-	encodedECParts     [][][]byte            // according to ecRules indexing
-	encodedECHashes    [][][sha256.Size]byte // SHA-256 of encodedECParts
-	objectPayload      []byte
+	ecPart iec.PartInfo
+	// ecSplitOnlyObject  bool // if true, encodedECParts are the only payload to PUT
+	ecRules       []iec.Rule
+	ecMinPartNums []uint32 // indexed by EC rule, zero requires all parts
+	// payloadAlreadyRead bool
+	encodedECParts  [][][]byte            // according to ecRules indexing
+	encodedECHashes [][][sha256.Size]byte // SHA-256 of encodedECParts
 
 	initialPolicy *netmap.InitialPlacementPolicy
 
@@ -139,6 +135,9 @@ type distributedTarget struct {
 
 	replicateV2InitRequestMtx sync.RWMutex
 	replicateV2InitRequest    replicateV2InitRequest
+
+	replicateV1RequestMtx sync.RWMutex
+	replicateV1Request    replicateV1Request
 }
 
 type nodeDesc struct {
@@ -174,7 +173,7 @@ func newMaxReplicasError(maxReplicas, done uint, lastRule int, lastRuleErr error
 // modifyECParentObject modifies parent header for EC split by attaching EC
 // part hashes to parent object's attributes. It must be called only with
 // non-empty t.ecRules.
-func (t *distributedTarget) modifyECParentObject(hdr *object.Object, reader io.Reader) error {
+func (t *distributedTarget) modifyECParentObject(hdr *object.Object, chunks [][]byte) error {
 	if len(t.ecRules) == 0 {
 		panic("incorrect usage of EC parts modifier with undefined EC rules")
 	}
@@ -182,30 +181,38 @@ func (t *distributedTarget) modifyECParentObject(hdr *object.Object, reader io.R
 		return nil
 	}
 
-	var (
-		b          = getPayload()
-		payloadLen = int(hdr.PayloadSize())
-	)
-	if cap(b) < payloadLen {
-		putPayload(b)
-		b = make([]byte, 0, payloadLen)
-	}
-	if cap(b) != payloadLen {
-		// prohibit using additional slice's capacity for EC library, it may lead
-		// to data corruption for multiple EC rules cases
-		b = b[:0:payloadLen]
-	}
-	buff := bytes.NewBuffer(b)
+	payloadLen := int(hdr.PayloadSize())
 
-	n, err := io.Copy(buff, reader)
-	if err != nil {
-		return fmt.Errorf("reading EC object payload from slicer: %w", err)
+	if n := islices.TwoDimSliceElementCount(chunks); n != payloadLen {
+		return fmt.Errorf("got %d bytes from slicer, but claimed payload len is %d", n, payloadLen)
 	}
-	if int(n) != payloadLen {
-		return fmt.Errorf("read %d bytes from slicer, but claimed payload len is %d", n, payloadLen)
+
+	var payload []byte
+	switch {
+	case payloadLen == 0:
+	case len(chunks) == 1:
+		payload = chunks[0]
+	default:
+		b := getPayload()
+
+		if cap(b) < payloadLen {
+			putPayload(b)
+			b = make([]byte, 0, payloadLen)
+			payload = b
+		}
+
+		defer putPayload(b)
+
+		if cap(b) != payloadLen {
+			// prohibit using additional slice's capacity for EC library, it may lead
+			// to data corruption for multiple EC rules cases
+			payload = b[:0:payloadLen]
+		}
+
+		for i := range chunks {
+			payload = append(payload, chunks[i]...)
+		}
 	}
-	t.payloadAlreadyRead = true
-	t.objectPayload = buff.Bytes()
 
 	var (
 		totalECParts int
@@ -216,7 +223,7 @@ func (t *distributedTarget) modifyECParentObject(hdr *object.Object, reader io.R
 	}
 	hashes.Grow(totalECParts*sha256.Size*2 + totalECParts - 1)
 	for i, rule := range t.ecRules {
-		payloadParts, sums, err := iec.Encode(rule, t.objectPayload)
+		payloadParts, sums, err := iec.Encode(rule, payload)
 		if err != nil {
 			return fmt.Errorf("split object payload into EC parts for rule #%d (%s): %w", i, rule, err)
 		}
@@ -256,66 +263,10 @@ func (t *distributedTarget) modifyECParentObject(hdr *object.Object, reader io.R
 	return nil
 }
 
-func (t *distributedTarget) WriteHeader(hdr *object.Object) error {
-	if t.doNotEncodeOriginalObject(hdr) {
-		t.obj = hdr
-		return nil
-	}
-
-	payloadLen := hdr.PayloadSize()
-	if payloadLen > math.MaxInt {
-		return fmt.Errorf("too big payload of physically stored for this server %d > %d", payloadLen, math.MaxInt)
-	}
-
-	if t.localNodeInContainer {
-		var err error
-		if t.localOnly {
-			t.encodedObject, err = encodeObjectWithoutPayload(*hdr, int(payloadLen))
-		} else {
-			t.encodedObject, err = encodeReplicateRequestWithoutPayload(t.localNodeSigner, *hdr, int(payloadLen), t.metainfoConsistencyAttr != "")
-		}
-		if err != nil {
-			return fmt.Errorf("encode object into binary: %w", err)
-		}
-	} else if payloadLen > 0 {
-		b := getPayload()
-		if cap(b) < int(payloadLen) {
-			putPayload(b)
-			b = make([]byte, 0, payloadLen)
-		}
-		t.encodedObject = encodedObject{b: b}
-	}
-
-	t.obj = hdr
-
-	return nil
-}
-
-func (t *distributedTarget) Write(p []byte) (n int, err error) {
-	if t.doNotEncodeOriginalObject(t.obj) {
-		return len(p), nil
-	}
-
-	if t.payloadAlreadyRead {
-		if t.objectPayload != nil {
-			t.encodedObject.b = append(t.encodedObject.b, t.objectPayload...)
-			t.objectPayload = nil
-		}
-	} else {
-		t.encodedObject.b = append(t.encodedObject.b, p...)
-	}
-
-	return len(p), nil
-}
-
-func (t *distributedTarget) Close() (oid.ID, error) {
+// TODO: drop oid.ID return?
+func (t *distributedTarget) handleObject(hdr object.Object, chunks [][]byte) (oid.ID, error) {
 	defer func() {
-		if len(t.encodedObject.b) > 0 {
-			putPayload(t.encodedObject.b)
-		}
-		t.encodedObject.b = nil
 		t.resetMetaCollection()
-		t.payloadAlreadyRead = false
 		if len(t.encodedECParts) > 0 && len(t.encodedECParts[0]) > 0 {
 			// encoded EC parts share memory, so only a single
 			// slice can be reused
@@ -324,13 +275,13 @@ func (t *distributedTarget) Close() (oid.ID, error) {
 		t.encodedECParts = nil
 		t.encodedECHashes = nil
 		t.replicateV2InitRequest.reset()
+		t.replicateV1Request.reset()
 	}()
 
-	if !t.doNotEncodeOriginalObject(t.obj) {
-		t.obj.SetPayload(t.encodedObject.b[t.encodedObject.pldOff:])
-	}
+	// TODO: consider pool of 16KB buffers.
+	t.encodedHeader = hdr.Marshal()
 
-	typ := t.obj.Type()
+	typ := hdr.Type()
 	tombOrLink := typ == object.TypeLink || typ == object.TypeTombstone
 
 	// v2 split link object and tombstone validations are expensive routines
@@ -339,33 +290,33 @@ func (t *distributedTarget) Close() (oid.ID, error) {
 	// does not matter what this node thinks about it
 	if !tombOrLink || t.localNodeInContainer {
 		var err error
-		if err = t.fmt.ValidateContent(t.opCtx, t.obj); err != nil {
+		if err = t.fmt.ValidateContent(t.opCtx, &hdr); err != nil {
 			return oid.ID{}, fmt.Errorf("(%T) could not validate payload content: %w", t, err)
 		}
 	}
 
-	err := t.encodeMetaIfRequested(*t.obj)
+	err := t.encodeMetaIfRequested(hdr)
 	if err != nil {
 		return oid.ID{}, err
 	}
 
-	err = t.saveObject(*t.obj, t.encodedObject)
+	err = t.saveObject(hdr, chunks)
 	if err != nil {
 		if errors.Is(err, apistatus.ErrIncomplete) {
-			return t.obj.GetID(), err
+			return hdr.GetID(), err
 		}
 		return oid.ID{}, err
 	}
 
-	return t.obj.GetID(), nil
+	return hdr.GetID(), nil
 }
 
-func (t *distributedTarget) saveObject(obj object.Object, encObj encodedObject) error {
+func (t *distributedTarget) saveObject(hdr object.Object, chunks [][]byte) error {
 	if t.localOnly && t.sessionSigner == nil {
-		return t.distributeObject(obj, encObj, nil)
+		return t.distributeObject(hdr, chunks, nil)
 	}
 
-	objNodeLists, err := t.containerNodes.SortForObject(t.obj.GetID())
+	objNodeLists, err := t.containerNodes.SortForObject(hdr.GetID())
 	if err != nil {
 		return fmt.Errorf("sort container nodes by object ID: %w", err)
 	}
@@ -375,7 +326,7 @@ func (t *distributedTarget) saveObject(obj object.Object, encObj encodedObject) 
 	repRules := t.containerNodes.PrimaryCounts()
 	fullRepRules := repRules
 	ecRules := t.containerNodes.ECRules()
-	if typ := obj.Type(); typ == object.TypeTombstone || typ == object.TypeLock || typ == object.TypeLink || len(obj.Children()) > 0 {
+	if typ := hdr.Type(); typ == object.TypeTombstone || typ == object.TypeLock || typ == object.TypeLink || len(hdr.Children()) > 0 {
 		broadcast := typ != object.TypeLock || !t.localOnly
 
 		useRepRules := repRules
@@ -387,17 +338,17 @@ func (t *distributedTarget) saveObject(obj object.Object, encObj encodedObject) 
 			}
 		}
 
-		err = t.distributeObject(obj, encObj, func(obj object.Object, encObj encodedObject) error {
-			return t.placementIterator.iterateNodesForObject(obj.GetID(), useRepRules, objNodeLists, broadcast, func(node nodeDesc) error {
+		err = t.distributeObject(hdr, chunks, func(hdr object.Object, chunks [][]byte) error {
+			return t.placementIterator.iterateNodesForObject(hdr.GetID(), useRepRules, objNodeLists, broadcast, func(node nodeDesc) error {
 				node.broadcast = broadcast
-				return t.sendObject(obj, encObj, node, nil)
+				return t.sendObject(hdr, chunks, node, nil, nil)
 			})
 		})
 		if err != nil {
 			return err
 		}
 
-		return t.submitMetaCollection(obj)
+		return t.submitMetaCollection(hdr)
 	}
 
 	initial := t.initialPolicy != nil
@@ -413,12 +364,12 @@ func (t *distributedTarget) saveObject(obj object.Object, encObj encodedObject) 
 			// But this object should still be replicated according to the full policy.
 			postPlacementNodes := ecNodesForPart(nodes, t.ecPart.Index, total)
 			if len(postPlacementNodes) > 0 {
-				t.postPlacementReplicator.HandlePostPlacement(&obj, postPlacementNodes)
+				t.postPlacementReplicator.HandlePostPlacement(&hdr, postPlacementNodes)
 			}
 			return nil
 		}
 
-		return t.saveECPart(obj, encObj, t.ecPart.RuleIndex, t.ecPart.Index, total, nodes)
+		return t.saveECPart(hdr, chunks, t.ecPart.RuleIndex, t.ecPart.Index, total, nodes)
 	}
 
 	if t.sessionSigner == nil {
@@ -518,7 +469,7 @@ func (t *distributedTarget) saveObject(obj object.Object, encObj encodedObject) 
 	leftReplicas := maxReplicas
 
 	handleECRule := func(pos, ruleIdx, ecRuleIdx int, payloadParts [][]byte, ecRule iec.Rule) (bool, error) {
-		err := t.applyECRule(t.sessionSigner, obj, ecRuleIdx, payloadParts, ecRule, t.minECPartNum(ecRuleIdx), objNodeLists[ruleIdx])
+		err := t.applyECRule(t.sessionSigner, hdr, ecRuleIdx, payloadParts, ecRule, t.minECPartNum(ecRuleIdx), objNodeLists[ruleIdx])
 		if err != nil {
 			err = fmt.Errorf("apply EC rule #%d (%s): %w", ecRuleIdx, ecRules[ecRuleIdx], err)
 			if maxReplicas == 0 {
@@ -534,7 +485,7 @@ func (t *distributedTarget) saveObject(obj object.Object, encObj encodedObject) 
 				t.metaCollection.signatures[ruleIdx] = t.metaCollection.signatures[ruleIdx][:0]
 				t.metaCollection.signaturesMtx.Unlock()
 			}
-			t.placementIterator.log.Info("PUT by EC rule failure", zap.Stringer("object", obj.Address()), zap.Error(err))
+			t.placementIterator.log.Info("PUT by EC rule failure", zap.Stringer("object", hdr.Address()), zap.Error(err))
 			return false, nil
 		}
 		if appliedECRules != nil {
@@ -576,7 +527,7 @@ func (t *distributedTarget) saveObject(obj object.Object, encObj encodedObject) 
 		}
 
 		if l == nil {
-			l = t.placementIterator.log.With(zap.Stringer("oid", obj.GetID()))
+			l = t.placementIterator.log.With(zap.Stringer("oid", hdr.GetID()))
 		}
 
 		if repProg == nil {
@@ -594,7 +545,7 @@ func (t *distributedTarget) saveObject(obj object.Object, encObj encodedObject) 
 		}
 
 		stored, err := t.placementIterator.handleREPRule(l, repProg, ruleIdx, minReps, maxReps, objNodeLists[ruleIdx], func(node nodeDesc) error {
-			return t.sendObject(obj, encObj, node, nil)
+			return t.sendObject(hdr, chunks, node, nil, nil)
 		})
 		anyStored = anyStored || stored > 0
 		if err != nil {
@@ -612,17 +563,17 @@ func (t *distributedTarget) saveObject(obj object.Object, encObj encodedObject) 
 		}
 	}
 
-	err = t.submitMetaCollection(obj)
+	err = t.submitMetaCollection(hdr)
 	if err != nil {
 		return err
 	}
 
 	if initial {
 		if len(fullRepRules) > 0 && repProg != nil {
-			t.replicateRemainingPrimaryNodes(obj, objNodeLists[:len(fullRepRules)], fullRepRules, repProg)
+			t.replicateRemainingPrimaryNodes(hdr, objNodeLists[:len(fullRepRules)], fullRepRules, repProg)
 		}
 		if t.sessionSigner != nil && len(ecRules) > 0 {
-			t.replicateRemainingECRules(obj, ecRules, objNodeLists[len(fullRepRules):], appliedECRules)
+			t.replicateRemainingECRules(hdr, ecRules, objNodeLists[len(fullRepRules):], appliedECRules)
 		}
 	}
 	return nil
@@ -688,19 +639,19 @@ func (t *distributedTarget) resetMetaCollection() {
 	t.metaCollection.dataToSign = nil
 }
 
-func (t *distributedTarget) distributeObject(obj object.Object, encObj encodedObject,
-	placementFn func(obj object.Object, encObj encodedObject) error) error {
+func (t *distributedTarget) distributeObject(obj object.Object, chunks [][]byte,
+	placementFn func(obj object.Object, chunks [][]byte) error) error {
 	id := obj.GetID()
 	var err error
 	if t.localOnly {
 		var l = t.placementIterator.log.With(zap.Stringer("oid", id))
 
-		err = t.writeObjectLocally(obj, encObj)
+		err = t.writeObjectLocally(obj, chunks)
 		if err != nil {
 			svcutil.LogServiceError(l, "PUT", slices.Values([]string{"local"}), err)
 		}
 	} else {
-		err = placementFn(obj, encObj)
+		err = placementFn(obj, chunks)
 	}
 	if err != nil {
 		return err
@@ -709,9 +660,9 @@ func (t *distributedTarget) distributeObject(obj object.Object, encObj encodedOb
 	return nil
 }
 
-func (t *distributedTarget) sendObject(obj object.Object, encObj encodedObject, node nodeDesc, nonConcurrentReplicateV2InitReq *replicateV2InitRequest) error {
+func (t *distributedTarget) sendObject(hdr object.Object, chunks [][]byte, node nodeDesc, nonConcurrentReplicateV2InitReq *replicateV2InitRequest, nonConcurrentReplicateV1Req *replicateV1Request) error {
 	if node.local {
-		if err := t.writeObjectLocally(obj, encObj); err != nil {
+		if err := t.writeObjectLocally(hdr, chunks); err != nil {
 			return fmt.Errorf("write object locally: %w", err)
 		}
 
@@ -741,21 +692,24 @@ func (t *distributedTarget) sendObject(obj object.Object, encObj encodedObject, 
 
 	var sigsRaw []byte
 	var err error
-	if encObj.hdrOff > 0 {
+	if t.localNodeInContainer {
 		var conn clientcore.MultiAddressClient
 		conn, err = t.clientConstructor.Get(t.opCtx, node.info)
 		if err == nil {
-			if clientcore.CompareAPIVersion(conn, iobject.ReplicateV2FirstAPIVersion) >= 0 && obj.PayloadSize() > maxReplicateV2PayloadChunkLen {
-				hdr := encObj.b[encObj.hdrOff:encObj.pldFldOff]
-				payload := encObj.b[encObj.pldOff:]
+			if clientcore.CompareAPIVersion(conn, iobject.ReplicateV2FirstAPIVersion) >= 0 && hdr.PayloadSize() > maxReplicateV2PayloadChunkLen {
 				var mtx *sync.RWMutex
 				if nonConcurrentReplicateV2InitReq == nil {
 					mtx = &t.replicateV2InitRequestMtx
 					nonConcurrentReplicateV2InitReq = &t.replicateV2InitRequest
 				}
-				sigsRaw, err = t.replicateV2(t.opCtx, mtx, nonConcurrentReplicateV2InitReq, obj.GetID(), hdr, payload, conn)
+				sigsRaw, err = t.replicateV2(t.opCtx, mtx, nonConcurrentReplicateV2InitReq, hdr.GetID(), t.encodedHeader, chunks, conn)
 			} else {
-				sigsRaw, err = sendReplicationRequestToNode(t.opCtx, conn, encObj.b)
+				var mtx *sync.RWMutex
+				if nonConcurrentReplicateV1Req == nil {
+					mtx = &t.replicateV1RequestMtx
+					nonConcurrentReplicateV1Req = &t.replicateV1Request
+				}
+				sigsRaw, err = t.replicateV1(t.opCtx, mtx, nonConcurrentReplicateV1Req, hdr.GetID(), t.encodedHeader, chunks, conn)
 			}
 			if err != nil {
 				err = fmt.Errorf("replicate object to remote node (key=%x): %w", node.info.PublicKey(), err)
@@ -764,7 +718,7 @@ func (t *distributedTarget) sendObject(obj object.Object, encObj encodedObject, 
 			err = fmt.Errorf("connect to remote node: %w", err)
 		}
 	} else {
-		err = putObjectToNode(t.opCtx, node.info, &obj, t.keyStorage, t.clientConstructor, t.commonPrm)
+		err = t.putObjectToNode(t.opCtx, node.info, hdr, chunks)
 	}
 	if err != nil {
 		return fmt.Errorf("could not close object stream: %w", err)
@@ -773,7 +727,7 @@ func (t *distributedTarget) sendObject(obj object.Object, encObj encodedObject, 
 	if t.metaCollection != nil {
 		// These should technically be errors, but we don't have
 		// a complete implementation now, so errors are substituted with logs.
-		var l = t.placementIterator.log.With(zap.Stringer("oid", obj.GetID()),
+		var l = t.placementIterator.log.With(zap.Stringer("oid", hdr.GetID()),
 			zap.String("node", addressLogString(node.info)))
 
 		sigs, err := decodeSignatures(sigsRaw)
@@ -810,9 +764,39 @@ func (t *distributedTarget) sendObject(obj object.Object, encObj encodedObject, 
 	return nil
 }
 
-func (t *distributedTarget) writeObjectLocally(obj object.Object, encObj encodedObject) error {
-	if err := putObjectLocally(t.opCtx, t.localStorage, &obj, &encObj); err != nil {
-		return err
+func (t *distributedTarget) writeObjectLocally(hdr object.Object, chunks [][]byte) error {
+	if hdr.Type() != object.TypeRegular {
+		if ln := islices.TwoDimSliceElementCount(chunks); ln > 0 {
+			var payload []byte
+			if len(chunks) == 1 {
+				payload = chunks[0]
+			} else {
+				payload = slices.Concat(chunks...)
+			}
+			hdr.SetPayload(payload)
+		}
+
+		err := t.localStorage.Put(t.opCtx, &hdr, nil)
+		if err != nil {
+			return newLocalPutError(err)
+		}
+
+		return nil
+	}
+
+	stream, _, err := t.localStorage.InitPut(t.opCtx, hdr, uint64(hdr.HeaderLen()), bytesWriterTo(t.encodedHeader))
+	if err != nil {
+		return newLocalPutError(err)
+	}
+
+	_, err = stream.WriteBuffers(chunks)
+	if err != nil {
+		return newLocalPutError(err)
+	}
+
+	err = stream.Close()
+	if err != nil {
+		return newLocalPutError(err)
 	}
 
 	return nil

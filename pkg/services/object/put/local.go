@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 
+	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
 	"github.com/nspcc-dev/neofs-sdk-go/checksum"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
@@ -20,21 +22,16 @@ type ObjectStorage interface {
 	// Optional objBin parameter carries object encoded in a canonical NeoFS binary
 	// format.
 	Put(ctx context.Context, obj *object.Object, objBin []byte) error
+	// InitPut is a streaming alternative to Put.
+	//
+	// The object must be of [object.TypeRegular] type.
+	InitPut(_ context.Context, hdr object.Object, hdrLen uint64, hdrW io.WriterTo) (blobstor.PutStream, func(), error)
 	// IsLocked must clarify object's lock status.
 	IsLocked(ctx context.Context, addr oid.Address) (bool, error)
 }
 
-func putObjectLocally(ctx context.Context, storage ObjectStorage, obj *object.Object, enc *encodedObject) error {
-	var objBin []byte
-	if enc != nil && enc.pldOff > 0 {
-		objBin = enc.b[enc.hdrOff:]
-	}
-
-	if err := storage.Put(ctx, obj, objBin); err != nil {
-		return fmt.Errorf("could not put object to local storage: %w", err)
-	}
-
-	return nil
+func newLocalPutError(cause error) error {
+	return fmt.Errorf("could not put object to local storage: %w", cause)
 }
 
 // VerifyObjectHeader checks format of given object header.
@@ -107,5 +104,9 @@ func (p *Service) ValidateAndStoreObjectLocally(ctx context.Context, obj object.
 		return errors.New("payload SHA-256 checksum mismatch")
 	}
 
-	return putObjectLocally(ctx, p.localStore, &obj, nil)
+	if err := p.localStore.Put(ctx, &obj, nil); err != nil {
+		return newLocalPutError(err)
+	}
+
+	return nil
 }
