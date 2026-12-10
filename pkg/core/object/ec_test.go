@@ -357,7 +357,7 @@ func TestFormatValidator_Validate_EC(t *testing.T) {
 		cnrID := cidtest.ID()
 		cnrs.setContainer(cnrID, cnr)
 
-		const maxObjSize = 64 << 20
+		const maxObjSize = 3 << 10
 		v := NewFormatValidator(nil, nil, cnrs, WithMaxObjectSizeSource(testMaxObjectSize(maxObjSize)))
 
 		for _, tc := range []struct {
@@ -383,9 +383,13 @@ func TestFormatValidator_Validate_EC(t *testing.T) {
 				fmt.Sprintf("invalid regular EC part object: parent payload len %d exceeds max object size %d", tc.parentPldLen, maxObjSize))
 		}
 
-		v = NewFormatValidator(nil, nil, cnrs, WithMaxObjectSizeSource(testMaxObjectSize(0)))
-		require.EqualError(t, v.Validate(context.Background(), &ecParts[0], false, true),
-			"invalid regular EC part object: failed to obtain max object size setting")
+		for _, v := range []*FormatValidator{
+			NewFormatValidator(nil, nil, cnrs, WithMaxObjectSizeSource(testMaxObjectSize(0))),
+			NewFormatValidator(nil, nil, cnrs),
+		} {
+			require.EqualError(t, v.Validate(context.Background(), &ecParts[0], false, true),
+				"invalid regular EC part object: failed to obtain max object size setting")
+		}
 	})
 
 	t.Run("part created by 3rd party", func(t *testing.T) {

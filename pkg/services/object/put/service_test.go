@@ -139,6 +139,31 @@ func TestService_ExpirationChainTime(t *testing.T) {
 	}
 }
 
+func TestService_VerifyObjectHeader_ECParentSize(t *testing.T) {
+	rules := []netmap.ECRule{netmap.NewECRule(3, 1)}
+	var policy netmap.PlacementPolicy
+	policy.SetECRules(rules)
+	cnr := containertest.Container()
+	cnr.SetPlacementPolicy(policy)
+
+	cluster := newTestClusterForRepPolicy(t, 1, 1, 1)
+	svc := NewService(&cluster.nodeNetworks[0], nil, nil, nil,
+		WithNetworkState(&cluster.nodeNetworks[0]),
+		WithContainerSource(mockContainer(cnr)),
+		WithMaxSizeSource(mockMaxSize(maxObjectSize)),
+	)
+
+	owner := usertest.User()
+	parent := *object.New(cidtest.ID(), owner.ID)
+	parent.SetPayloadSize(maxObjectSize + 1)
+	part, err := iec.FormObjectForECPart(owner, parent, make([]byte, maxObjectSize/3+1), iec.PartInfo{})
+	require.NoError(t, err)
+
+	require.EqualError(t, svc.VerifyObjectHeader(context.Background(), part), fmt.Sprintf(
+		"validate object format: invalid regular EC part object: parent payload len %d exceeds max object size %d",
+		maxObjectSize+1, maxObjectSize))
+}
+
 func TestPayments(t *testing.T) {
 	var (
 		cluster  = newTestClusterForRepPolicy(t, 1, 1, 1)

@@ -125,14 +125,15 @@ func (v *FormatValidator) checkECPart(part object.Object, rules []netmap.ECRule)
 	parentPldLen := parent.PayloadSize()
 	partPldLen := part.PayloadSize()
 
+	var maxObjSize uint64
 	if v.maxObjSizeSrc != nil {
-		maxObjSize := v.maxObjSizeSrc.MaxObjectSize()
-		if maxObjSize == 0 {
-			return errors.New("failed to obtain max object size setting")
-		}
-		if parentPldLen > maxObjSize {
-			return fmt.Errorf("parent payload len %d exceeds max object size %d", parentPldLen, maxObjSize)
-		}
+		maxObjSize = v.maxObjSizeSrc.MaxObjectSize()
+	}
+	if maxObjSize == 0 {
+		return errors.New("failed to obtain max object size setting")
+	}
+	if parentPldLen > maxObjSize {
+		return fmt.Errorf("parent payload len %d exceeds max object size %d", parentPldLen, maxObjSize)
 	}
 
 	if exp := (parentPldLen + uint64(dataPartNum) - 1) / uint64(dataPartNum); exp != partPldLen {

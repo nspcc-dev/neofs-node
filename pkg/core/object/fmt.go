@@ -499,9 +499,9 @@ func WithTombVerifier(tv TombVerifier) FormatValidatorOption {
 }
 
 // WithMaxObjectSizeSource returns option to set the source of the network's
-// maximum object size. If set, EC parts with a parent declaring a larger
-// payload are rejected. MaxObjectSize must return 0 if the value cannot be
-// obtained.
+// maximum object size. EC parts with a parent declaring a larger payload are
+// rejected. MaxObjectSize must return 0 if the value cannot be obtained. EC
+// parts are rejected if the source is not set or returns 0.
 func WithMaxObjectSizeSource(src interface{ MaxObjectSize() uint64 }) FormatValidatorOption {
 	return func(c *cfg) {
 		c.maxObjSizeSrc = src
