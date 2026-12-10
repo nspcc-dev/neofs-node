@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -128,7 +129,8 @@ type distributedTarget struct {
 	ecRules            []iec.Rule
 	ecMinPartNums      []uint32 // indexed by EC rule, zero requires all parts
 	payloadAlreadyRead bool
-	encodedECParts     [][][]byte // according to ecRules indexing
+	encodedECParts     [][][]byte            // according to ecRules indexing
+	encodedECHashes    [][][sha256.Size]byte // SHA-256 of encodedECParts
 	objectPayload      []byte
 
 	initialPolicy *netmap.InitialPlacementPolicy
@@ -220,6 +222,7 @@ func (t *distributedTarget) modifyECParentObject(hdr *object.Object, reader io.R
 		}
 
 		t.encodedECParts = append(t.encodedECParts, payloadParts)
+		t.encodedECHashes = append(t.encodedECHashes, sums)
 
 		if len(sums) == 0 {
 			continue
@@ -227,10 +230,10 @@ func (t *distributedTarget) modifyECParentObject(hdr *object.Object, reader io.R
 		if hashes.Len() > 0 {
 			hashes.WriteByte(',')
 		}
-		hashes.WriteString(sums[0])
+		hashes.WriteString(hex.EncodeToString(sums[0][:]))
 		for i := 1; i < len(sums); i++ {
 			hashes.WriteByte(',')
-			hashes.WriteString(sums[i])
+			hashes.WriteString(hex.EncodeToString(sums[i][:]))
 		}
 	}
 
@@ -319,6 +322,7 @@ func (t *distributedTarget) Close() (oid.ID, error) {
 			putPayload(t.encodedECParts[0][0])
 		}
 		t.encodedECParts = nil
+		t.encodedECHashes = nil
 		t.replicateV2InitRequest.reset()
 	}()
 
@@ -649,7 +653,7 @@ func (t *distributedTarget) replicateRemainingECRules(obj object.Object, ecRules
 		payloadParts := t.encodedECParts[ruleIdx]
 		totalParts := len(payloadParts)
 		for partIdx := range payloadParts {
-			partObj, err := formObjectForECPart(t.sessionSigner, obj, ruleIdx, partIdx, payloadParts)
+			partObj, err := formObjectForECPart(t.sessionSigner, obj, ruleIdx, partIdx, payloadParts, t.encodedECHashes[ruleIdx])
 			if err != nil {
 				t.placementIterator.log.Info("failed to form EC part object for post-placement replication",
 					zap.Stringer("object", obj.Address()),

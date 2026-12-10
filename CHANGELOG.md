@@ -15,6 +15,7 @@ Changelog for NeoFS Node
 - `neofs-cli netmap nodeinfo` (`LocalNodeInfo` RPC) reported `state: offline` for every node (#4412)
 
 ### Changed
+- Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)
 
 ### Removed
 

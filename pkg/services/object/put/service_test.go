@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -796,7 +797,9 @@ func attachECHashes(t *testing.T, parentObject *object.Object, rules []iec.Rule)
 	for _, rule := range rules {
 		_, sums, err := iec.Encode(rule, payload)
 		require.NoError(t, err)
-		hashes = append(hashes, sums...)
+		for _, sum := range sums {
+			hashes = append(hashes, hex.EncodeToString(sum[:]))
+		}
 	}
 
 	attrs := parentObject.Attributes()
@@ -2377,11 +2380,11 @@ func TestInitialPlacementECPartUsesPostPlacement(t *testing.T) {
 	parent.SetPayload([]byte("payload for EC part post-placement"))
 
 	partSigner := neofscryptotest.Signer()
-	payloadParts, _, err := iec.Encode(rule, parent.Payload())
+	payloadParts, payloadHashes, err := iec.Encode(rule, parent.Payload())
 	require.NoError(t, err)
 
 	partIdx := 1
-	partObj, err := formObjectForECPart(partSigner, parent, 0, partIdx, payloadParts)
+	partObj, err := formObjectForECPart(partSigner, parent, 0, partIdx, payloadParts, payloadHashes)
 	require.NoError(t, err)
 
 	nodes := []netmap.NodeInfo{
