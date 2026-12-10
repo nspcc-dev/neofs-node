@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
@@ -13,6 +14,14 @@ import (
 )
 
 func TestApplyTemplate(t *testing.T) {
+	// ENVs have priority over config files.
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "NEOFS_") {
+			t.Setenv(k, "") // restored after the test
+			require.NoError(t, os.Unsetenv(k))
+		}
+	}
+
 	key, err := keys.NewPrivateKey()
 	require.NoError(t, err)
 
