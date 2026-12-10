@@ -212,7 +212,7 @@ func (b Service) decodeAndVerifySessionTokenCommon(m *protosession.SessionToken,
 
 	currentEpoch, err := b.nm.Epoch()
 	if err != nil {
-		return token, errors.New("can't fetch current epoch")
+		return token, serverInternalError("get current epoch", err)
 	}
 	if token.ExpiredAt(currentEpoch) {
 		return token, apistatus.ErrSessionTokenExpired

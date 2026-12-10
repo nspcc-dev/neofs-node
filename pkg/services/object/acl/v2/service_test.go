@@ -3,6 +3,7 @@ package v2_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	aclsvc "github.com/nspcc-dev/neofs-node/pkg/services/object/acl/v2"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/common"
 	"github.com/nspcc-dev/neofs-sdk-go/bearer"
+	bearertest "github.com/nspcc-dev/neofs-sdk-go/bearer/test"
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/container"
 	"github.com/nspcc-dev/neofs-sdk-go/container/acl"
@@ -27,6 +29,8 @@ import (
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
 	"github.com/nspcc-dev/neofs-sdk-go/proto/refs"
 	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
+	"github.com/nspcc-dev/neofs-sdk-go/session"
+	sessiontest "github.com/nspcc-dev/neofs-sdk-go/session/test"
 	usertest "github.com/nspcc-dev/neofs-sdk-go/user/test"
 	"github.com/stretchr/testify/require"
 )
@@ -80,6 +84,7 @@ func (x *mockContainers) Get(id cid.ID) (container.Container, error) {
 
 type mockNetmapper struct {
 	curEpoch uint64
+	epochErr error
 	inCnrErr error
 }
 
@@ -92,7 +97,7 @@ func (x *mockNetmapper) GetEpochBlockByTime(uint32) (uint32, error) {
 }
 
 func (x *mockNetmapper) Epoch() (uint64, error) {
-	return x.curEpoch, nil
+	return x.curEpoch, x.epochErr
 }
 
 func (x *mockNetmapper) NetMap() (*netmap.NetMap, error) {
@@ -356,6 +361,36 @@ func TestService_RequestToInfo_ContainerReadFailure(t *testing.T) {
 
 	t.Run("PUT node in container", func(t *testing.T) {
 		nm.inCnrErr = errors.New("connection lost")
-		require.ErrorIs(t, put(), apistatus.ErrServerInternal)
+		err := put()
+		require.ErrorIs(t, err, apistatus.ErrServerInternal)
+		require.ErrorContains(t, err, "connection lost")
+
+		nm.inCnrErr = fmt.Errorf("read container by ID: %w", apistatus.ErrContainerNotFound)
+		require.ErrorIs(t, put(), apistatus.ErrContainerNotFound)
+	})
+}
+
+func TestService_VerifyTokens_EpochReadFailure(t *testing.T) {
+	nm := mockNetmapper{epochErr: errors.New("connection lost")}
+	svc := aclsvc.New(new(mockFSChain),
+		isessions.NewObjectSessionsCache(1),
+		aclsvc.WithContainerSource(new(mockContainers)),
+		aclsvc.WithNetmapper(&nm),
+		aclsvc.WithIRFetcher(new(mockIR)),
+		aclsvc.WithTimeProvider(new(mockTimeProvider)),
+	)
+
+	t.Run("bearer", func(t *testing.T) {
+		tok := bearertest.Token()
+		require.NoError(t, tok.Sign(usertest.User()))
+		_, err := svc.VerifyBearerTokenMessage(tok.ProtoMessage())
+		require.ErrorIs(t, err, apistatus.ErrServerInternal)
+		require.ErrorContains(t, err, "get current epoch: connection lost")
+	})
+	t.Run("session V1", func(t *testing.T) {
+		tok := sessiontest.ObjectSigned(usertest.User())
+		_, err := svc.VerifySessionV1TokenMessage(tok.ProtoMessage(), session.VerbObjectGet, cidtest.ID(), oidtest.ID())
+		require.ErrorIs(t, err, apistatus.ErrServerInternal)
+		require.ErrorContains(t, err, "get current epoch: connection lost")
 	})
 }

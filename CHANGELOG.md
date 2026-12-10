@@ -9,7 +9,7 @@ Changelog for NeoFS Node
 ### Fixed
 - `blobstor.allow_depth_change` set in `storage.shard_defaults` was ignored (#4400)
 - CLI commands in `neofs-cli`, `neofs-adm`, and `neofs-lancet` accepted empty values (`--flag ""`) for required and one-of-required slice/array flags instead of failing before execution (#2879)
-- Object requests were answered 1028 bad request when the node could not read the container from FS chain (#4321)
+- Object requests were answered 1028 bad request when the node could not read the container or the current epoch from FS chain (#4321)
 
 ### Changed
 
