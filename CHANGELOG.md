@@ -13,6 +13,7 @@ Changelog for NeoFS Node
 - CLI and ADM commands accepted mutually exclusive flags together, ignoring one of them or panicking (#4395)
 - SN dropped out of the network map a few epochs after it was set online again from offline with `neofs-cli control set-status` (#4412)
 - `neofs-cli netmap nodeinfo` (`LocalNodeInfo` RPC) reported `state: offline` for every node (#4412)
+- Policer re-created EC parts of a node in maintenance that did not answer (#4412)
 
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)

@@ -1104,6 +1104,27 @@ func TestPolicer_Run_EC(t *testing.T) {
 			})
 		})
 
+		t.Run("in netmap", func(t *testing.T) {
+			maintIdx := optimalOrder[len(optimalOrder)-3]
+			maintNodes := slices.Clone(nodes)
+			maintNodes[maintIdx].SetMaintenance()
+
+			errs := slices.Clone(all404)
+			errs[maintIdx] = errors.New("connection refused")
+
+			logBuf := testECCheck(t, rule, localObj, maintNodes, optimalOrder[len(optimalOrder)-1], errs, false, nil)
+			logBuf.AssertContains(testutil.LogEntry{
+				Level: zap.InfoLevel, Message: "failed to receive EC part header from more optimal node due to its maintenance, continue",
+				Fields: map[string]any{"component": "Object Policer", "cid": cnr.String(), "partOID": partOID.String(),
+					"rule": "6/3", "partIdx": json.Number("5"), "node": []any{"localhost:10008", "localhost:10009"}},
+			})
+			logBuf.AssertContains(testutil.LogEntry{
+				Level: zap.InfoLevel, Message: "more optimal node for EC part is under maintenance, hold",
+				Fields: map[string]any{"component": "Object Policer", "cid": cnr.String(), "partOID": partOID.String(),
+					"rule": "6/3", "partIdx": json.Number("5")},
+			})
+		})
+
 		logBuf := testECCheck(t, rule, localObj, nodes, optimalOrder[len(optimalOrder)-1], errs, false, nil)
 		logBuf.AssertContains(testutil.LogEntry{
 			Level: zap.InfoLevel, Message: "failed to receive EC part header from more optimal node due to its maintenance, continue",
@@ -1208,6 +1229,8 @@ func TestPolicer_Run_EC(t *testing.T) {
 			name         string
 			ecRules      []iec.Rule
 			healthyParts []int
+			// part whose primary node is marked in the network map and does not answer
+			maintenance *iec.PartInfo
 		}{
 			{
 				name: "direct",
@@ -1225,6 +1248,15 @@ func TestPolicer_Run_EC(t *testing.T) {
 					{DataPartNum: 2, ParityPartNum: 1},
 				},
 				healthyParts: []int{4, 2, 3},
+			},
+			{
+				name: "maintenance in the other rule",
+				ecRules: []iec.Rule{
+					{DataPartNum: 6, ParityPartNum: 2},
+					{DataPartNum: 4, ParityPartNum: 1},
+				},
+				healthyParts: []int{5, 5},
+				maintenance:  &iec.PartInfo{RuleIndex: 1, Index: 0},
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1273,10 +1305,14 @@ func TestPolicer_Run_EC(t *testing.T) {
 				for ruleIdx, objs := range ecChain {
 					for partIdx, obj := range objs {
 						node := nodesPlacement[ruleIdx][partIdx]
-						if partIdx < tc.healthyParts[ruleIdx] {
+						switch {
+						case tc.maintenance != nil && *tc.maintenance == iec.PartInfo{RuleIndex: ruleIdx, Index: partIdx}:
+							nodesPlacement[ruleIdx][partIdx].SetMaintenance()
+							conns.setHeadResult(node, parentAddr, object.Object{}, errors.New("connection refused"))
+						case partIdx < tc.healthyParts[ruleIdx]:
 							conns.setHeadResult(node, parentAddr, obj, nil)
 							conns.setRangeResult(node, parentAddr, uint8(ruleIdx), uint8(partIdx), obj.Payload(), nil)
-						} else {
+						default:
 							droppedObjects = append(droppedObjects, obj)
 							conns.setHeadResult(node, parentAddr, object.Object{}, error(apistatus.ErrObjectNotFound))
 							conns.setRangeResult(node, parentAddr, uint8(ruleIdx), uint8(partIdx), nil, apistatus.ErrObjectNotFound)
@@ -1517,6 +1553,12 @@ func testECCheckWithNetworkAndShortage(t *testing.T, mockNet *mockNetwork, local
 		require.Equal(t, exp, taskV.(replicator.Task))
 	} else {
 		require.Nil(t, taskV)
+	}
+
+	for _, node := range nodes {
+		if node.IsMaintenance() {
+			require.False(t, conns.wasAsked(node, localObj.Address), "node under maintenance in netmap must not be asked")
+		}
 	}
 
 	if expRedundant {
@@ -2086,6 +2128,7 @@ type mockAPIConnections struct {
 	lock     sync.RWMutex
 	head     map[connObjectKey]headResult
 	getRange map[rngReq]rngResult
+	asked    map[connObjectKey]struct{}
 }
 
 func (x *mockAPIConnections) setHeadResult(node netmap.NodeInfo, addrRequested oid.Address, obj object.Object, err error) {
@@ -2111,9 +2154,11 @@ func (x *mockAPIConnections) setRangeResult(node netmap.NodeInfo, addr oid.Addre
 }
 
 func (x *mockAPIConnections) headObject(_ context.Context, node netmap.NodeInfo, addr oid.Address, _ bool, pi iec.PartInfo) (object.Object, error) {
-	x.lock.RLock()
-	defer x.lock.RUnlock()
-	v, ok := x.head[newConnKey(node, addr)]
+	key := newConnKey(node, addr)
+	x.lock.Lock()
+	x.asked[key] = struct{}{}
+	v, ok := x.head[key]
+	x.lock.Unlock()
 	if !ok {
 		return object.Object{}, errors.New("[test] unexpected conn/object accessed")
 	}
@@ -2137,10 +2182,12 @@ func (x *mockAPIConnections) headObject(_ context.Context, node netmap.NodeInfo,
 }
 
 func (x *mockAPIConnections) GetRange(_ context.Context, node netmap.NodeInfo, cID cid.ID, oID oid.ID, off uint64, ln uint64, pi iec.PartInfo) (io.ReadCloser, error) {
-	x.lock.RLock()
-	defer x.lock.RUnlock()
+	key := newConnKey(node, oid.NewAddress(cID, oID))
+	x.lock.Lock()
+	defer x.lock.Unlock()
+	x.asked[key] = struct{}{}
 	v, ok := x.getRange[rngReq{
-		connObjectKey: newConnKey(node, oid.NewAddress(cID, oID)),
+		connObjectKey: key,
 		rule:          uint8(pi.RuleIndex),
 		part:          uint8(pi.Index),
 	}]
@@ -2156,10 +2203,18 @@ func (x *mockAPIConnections) GetRange(_ context.Context, node netmap.NodeInfo, c
 	return io.NopCloser(bytes.NewReader(data)), v.err
 }
 
+func (x *mockAPIConnections) wasAsked(node netmap.NodeInfo, addr oid.Address) bool {
+	x.lock.RLock()
+	defer x.lock.RUnlock()
+	_, ok := x.asked[newConnKey(node, addr)]
+	return ok
+}
+
 func newMockAPIConnections() *mockAPIConnections {
 	return &mockAPIConnections{
 		head:     make(map[connObjectKey]headResult),
 		getRange: make(map[rngReq]rngResult),
+		asked:    make(map[connObjectKey]struct{}),
 	}
 }
 
@@ -2317,4 +2372,101 @@ func TestPolicer_checkECParts_BoundsParentPayloadSizeReadLocally(t *testing.T) {
 		p.checkECParts(context.Background(), cnr, parent, rule, 0, 0, oidtest.ID(), maxParentSz)
 	})
 	lb.AssertContainsMsg(zap.ErrorLevel, "EC parent payload size read locally rejected")
+}
+
+func TestPolicer_checkECParts_Maintenance(t *testing.T) {
+	// Four nodes, the policer is nodes[0] with part 0.
+	for _, tc := range []struct {
+		name string
+		rule iec.Rule
+		// the node in maintenance
+		node int
+		// marked in the network map and not answering; answers with the status otherwise
+		inNetmap bool
+		// the only other part that is found, and the node that has it
+		part, holder int
+		// the part to be re-created on its primary node, 0 if none
+		restored int
+	}{
+		{name: "primary node, in netmap", rule: iec.Rule{DataPartNum: 2, ParityPartNum: 1}, node: 2, inNetmap: true, part: 1, holder: 1},
+		{name: "primary node, status response", rule: iec.Rule{DataPartNum: 2, ParityPartNum: 1}, node: 2, part: 1, holder: 1},
+		// nodes[3] follows nodes[2] in the sequence of part 2
+		{name: "primary node, in netmap, part on a fallback node", rule: iec.Rule{DataPartNum: 2, ParityPartNum: 1}, node: 2, inNetmap: true, part: 2, holder: 3, restored: 1},
+		{name: "primary node, status response, part on a fallback node", rule: iec.Rule{DataPartNum: 2, ParityPartNum: 1}, node: 2, part: 2, holder: 3, restored: 1},
+		{name: "fallback node, in netmap", rule: iec.Rule{DataPartNum: 2, ParityPartNum: 1}, node: 3, inNetmap: true, part: 1, holder: 1, restored: 2},
+		{name: "fallback node, status response", rule: iec.Rule{DataPartNum: 2, ParityPartNum: 1}, node: 3, part: 1, holder: 1, restored: 2},
+		// nodes[3] is the primary node of part 3
+		{name: "primary node of another part, in netmap", rule: iec.Rule{DataPartNum: 2, ParityPartNum: 2}, node: 3, inNetmap: true, part: 1, holder: 1, restored: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parent, ecChain := generateECChain(t, 4<<10, []iec.Rule{tc.rule})
+			parentAddr := parent.Address()
+			cnr := parentAddr.Container()
+			parentOID := parentAddr.Object()
+			parts := ecChain[0]
+
+			nodes := testutil.Nodes(4)
+			maintenanceErr := error(apistatus.ErrNodeUnderMaintenance)
+			if tc.inNetmap {
+				nodes[tc.node].SetMaintenance()
+				maintenanceErr = errors.New("connection refused")
+			}
+
+			localNode := newTestLocalNode()
+			localNode.setECPartResult(t, parts[0])
+
+			mockNet := newMockNetwork()
+			mockNet.setObjectNodesECResult(cnr, parentOID, [][]netmap.NodeInfo{nodes}, []iec.Rule{tc.rule})
+			mockNet.pubKey = nodes[0].PublicKey()
+
+			conns := newMockAPIConnections()
+			for _, node := range nodes[1:] {
+				conns.setHeadResult(node, parentAddr, object.Object{}, apistatus.ErrObjectNotFound)
+			}
+			conns.setHeadResult(nodes[tc.holder], parentAddr, parts[tc.part], nil)
+			conns.setRangeResult(nodes[tc.holder], parentAddr, 0, uint8(tc.part), parts[tc.part].Payload(), nil)
+			conns.setHeadResult(nodes[tc.node], parentAddr, object.Object{}, maintenanceErr)
+
+			var (
+				mtx      sync.Mutex
+				restored []object.Object
+				offered  []netmap.NodeInfo
+				targets  []netmap.NodeInfo
+			)
+			r := newTestReplicator(t)
+			r.success = true
+			r.onTask = func(task replicator.Task, successfulNodes []netmap.NodeInfo) {
+				mtx.Lock()
+				restored = append(restored, *task.Object())
+				offered = append(offered, task.Nodes()...)
+				targets = append(targets, successfulNodes...)
+				mtx.Unlock()
+			}
+
+			p := New(neofscryptotest.Signer(),
+				WithNetwork(mockNet),
+				WithLogger(zaptest.NewLogger(t)),
+				WithHeadTimeout(time.Second),
+				WithMetrics(&mockMetrics{}),
+			)
+			p.localStorage = localNode
+			p.apiConns = conns
+			p.replicator = r
+
+			maxParentSz := parts[0].PayloadSize() * uint64(tc.rule.DataPartNum)
+			p.checkECParts(context.Background(), cnr, parentOID, tc.rule, 0, 0, parts[0].GetID(), maxParentSz)
+
+			if tc.restored != 0 {
+				require.Equal(t, []object.Object{parts[tc.restored]}, restored)
+				require.Equal(t, []netmap.NodeInfo{nodes[tc.restored]}, targets)
+			} else {
+				require.Empty(t, restored)
+			}
+			require.Equal(t, tc.restored != 0, p.hadReplicaShortage.Load())
+			if tc.inNetmap {
+				require.False(t, conns.wasAsked(nodes[tc.node], parentAddr), "node under maintenance in netmap must not be asked")
+				require.NotContains(t, offered, nodes[tc.node], "node under maintenance in netmap must not be offered a part")
+			}
+		})
+	}
 }
