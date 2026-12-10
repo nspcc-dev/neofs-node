@@ -163,7 +163,8 @@ func convertKnownConfigValues(k, v string) (any, error) {
 		netmapcore.ContainerFeeConfig, netmapcore.ContainerAliasFeeConfig,
 		netmapcore.EigenTrustIterationsConfig,
 		netmapcore.EpochDurationConfig,
-		netmapcore.MaxObjectSizeConfig, netmapcore.WithdrawFeeConfig:
+		netmapcore.MaxObjectSizeConfig, netmapcore.WithdrawFeeConfig,
+		netmapcore.TombstoneLifetimeConfig:
 		val, err = strconv.ParseInt(v, 10, 64)
 		if err != nil {
 			err = fmt.Errorf("invalid value for %s key, expected int, got '%s'", k, v)
