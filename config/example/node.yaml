@@ -93,10 +93,6 @@ replicator:
   put_timeout: 15s  # timeout for the Replicator PUT remote operation (defaults to 1m)
   disable_post_initial_queue: true  # disable queueing of post-initial replication tasks
 
-object:
-  delete:
-    tombstone_lifetime: 10 # tombstone "local" lifetime in epochs
-
 metadata:
   path: path/to/meta  # path to meta data storages, required
   seed_port: 20334

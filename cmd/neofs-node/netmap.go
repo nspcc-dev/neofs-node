@@ -517,6 +517,7 @@ func buildNetworkInfo(netmapVersion, currentEpoch, magic uint64, msPerBlock int6
 	ni.SetNumberOfEigenTrustIterations(netInfoMorph.EigenTrustIterations)
 	ni.SetEigenTrustAlpha(netInfoMorph.EigenTrustAlpha)
 	ni.SetWithdrawalFee(netInfoMorph.WithdrawalFee)
+	ni.SetTombstoneLifetime(netInfoMorph.TombstoneLifetime)
 	ni.SetRawNetworkParameter(netmapClient.AccessBoxFeeConfig, binary.LittleEndian.AppendUint64(nil, netInfoMorph.AccessBoxFee))
 
 	for i := range netInfoMorph.Raw {

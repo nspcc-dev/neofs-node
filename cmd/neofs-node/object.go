@@ -129,13 +129,18 @@ func (s *objectSvc) Delete(ctx context.Context, prm deletesvc.Prm) error {
 
 type delNetInfo struct {
 	netmapcore.State
-	tsLifetime uint64
 
-	cfg *cfg
+	cfg              *cfg
+	tsLifetimeGlobal *ttlTombstoneLifetimeCache
 }
 
 func (i *delNetInfo) TombstoneLifetime() (uint64, error) {
-	return i.tsLifetime, nil
+	tsLifeTime := i.tsLifetimeGlobal.TombstoneLifetime()
+	if tsLifeTime == 0 {
+		return 604800, nil // week in seconds
+	}
+
+	return tsLifeTime, nil
 }
 
 // LocalNodeID returns node owner ID calculated from configured private key.
@@ -296,13 +301,23 @@ func initObjectService(c *cfg) {
 		deletesvc.WithLogger(c.log),
 		deletesvc.WithPutService(sPut),
 		deletesvc.WithNetworkInfo(&delNetInfo{
-			State:      c.cfgNetmap.state,
-			tsLifetime: c.cfgObject.tombstoneLifetime,
-
+			State: c.cfgNetmap.state,
+			tsLifetimeGlobal: newCachedTombstoneLifetimeSource(func() (uint64, error) {
+				tsLifetime, err := c.nCli.TombstoneLifetime()
+				if err != nil {
+					if errors.Is(err, netmapClient.ErrConfigNotFound) {
+						return 0, nil
+					}
+					c.log.Error("could not get tombstone lifetime", zap.Error(err))
+					return 0, err
+				}
+				return tsLifetime, nil
+			}),
 			cfg: c,
 		}),
 		deletesvc.WithKeyStorage(keyStorage),
 		deletesvc.WithNNSResolver(nnsResolver),
+		deletesvc.WithTimeProvider(&c.chainTime),
 	)
 
 	objSvc := &objectSvc{

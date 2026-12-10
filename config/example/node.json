@@ -113,11 +113,6 @@
     "put_timeout": "15s",
     "disable_post_initial_queue": true
   },
-  "object": {
-    "delete": {
-      "tombstone_lifetime": 10
-    }
-  },
   "storage": {
     "shard_ro_error_threshold": 100,
     "ignore_uninited_shards": true,

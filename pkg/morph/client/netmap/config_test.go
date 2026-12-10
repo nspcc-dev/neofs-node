@@ -30,6 +30,7 @@ func TestParseNetworkConfiguration(t *testing.T) {
 			makeRecord(EigenTrustIterationsConfig, uintBytes(4)),
 			makeRecord(EigenTrustAlphaConfig, []byte("0.1")),
 			makeRecord(WithdrawFeeConfig, uintBytes(0)),
+			makeRecord(TombstoneLifetimeConfig, uintBytes(9876)),
 			makeRecord("CustomParam", []byte("val")),
 		})
 		require.NoError(t, err)
@@ -42,6 +43,7 @@ func TestParseNetworkConfiguration(t *testing.T) {
 		require.Equal(t, uint64(4), cfg.EigenTrustIterations)
 		require.InDelta(t, 0.1, cfg.EigenTrustAlpha, 1e-9)
 		require.Equal(t, uint64(0), cfg.WithdrawalFee)
+		require.Equal(t, uint64(9876), cfg.TombstoneLifetime)
 		require.Equal(t, []RawNetworkParameter{{Name: "CustomParam", Value: []byte("val")}}, cfg.Raw)
 	})
 
