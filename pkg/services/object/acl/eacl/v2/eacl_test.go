@@ -395,11 +395,13 @@ func TestV2SplitMiddlePart(t *testing.T) {
 						require.Equal(t, []oid.Address{oid.NewAddress(cnr, firstID)}, hs.calls)
 					})
 					t.Run("first part unavailable", func(t *testing.T) {
-						hs := &testHeaderSource{err: errors.New("any error")}
-						_, _, err := calculate(t, hs, part.obj, src.op, secretFilter, src.opts)
-						require.ErrorIs(t, err, apistatus.ErrServerInternal)
-						require.ErrorContains(t, err, "any error")
-						require.NotErrorIs(t, err, eacl.ErrHeaderUnavailable)
+						for _, headErr := range []error{errors.New("any error"), apistatus.ErrBusy, apistatus.ErrNodeUnderMaintenance} {
+							hs := &testHeaderSource{err: headErr}
+							_, _, err := calculate(t, hs, part.obj, src.op, secretFilter, src.opts)
+							require.ErrorIs(t, err, apistatus.ErrServerInternal)
+							require.ErrorContains(t, err, headErr.Error())
+							require.NotErrorIs(t, err, eacl.ErrHeaderUnavailable)
+						}
 					})
 					t.Run("first part status", func(t *testing.T) {
 						hs := &testHeaderSource{err: apistatus.ErrObjectNotFound}
@@ -464,11 +466,13 @@ func TestV2SplitMiddlePart(t *testing.T) {
 					require.Equal(t, eacl.ActionDeny, action)
 				})
 				t.Run("first part unavailable", func(t *testing.T) {
-					hs := &testHeaderSource{err: errors.New("any error")}
-					action, _, err := calculate(t, hs, part.obj, eacl.OperationPut, secretFilter, opts)
-					require.ErrorIs(t, err, apistatus.ErrServerInternal)
-					require.ErrorContains(t, err, "any error")
-					require.Equal(t, eacl.ActionDeny, action)
+					for _, headErr := range []error{errors.New("any error"), apistatus.ErrBusy, apistatus.ErrNodeUnderMaintenance} {
+						hs := &testHeaderSource{err: headErr}
+						action, _, err := calculate(t, hs, part.obj, eacl.OperationPut, secretFilter, opts)
+						require.ErrorIs(t, err, apistatus.ErrServerInternal)
+						require.ErrorContains(t, err, headErr.Error())
+						require.Equal(t, eacl.ActionDeny, action)
+					}
 				})
 			})
 		}
