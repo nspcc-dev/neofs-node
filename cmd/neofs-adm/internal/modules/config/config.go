@@ -24,6 +24,7 @@ type configTemplate struct {
 	AccessBoxFee      int
 	WithdrawFee       int
 	AlphabetNames     []string
+	TombstoneLifetime int
 }
 
 const configTxtTemplate = `rpc-endpoint: {{ .Endpoint}}
@@ -32,6 +33,7 @@ network:
   max_object_size: {{ .MaxObjectSize}}
   epoch_duration: {{ .EpochDuration}}
   basic_income_rate: {{ .BasicIncomeRate}}
+  tombstone_lifetime: {{ .TombstoneLifetime}}
   fee:
     container: {{ .ContainerFee}}
     container_alias: {{ .ContainerAliasFee }}
@@ -112,6 +114,7 @@ func generateConfigExample(appDir string, credSize int) (string, error) {
 		AccessBoxFee:      0,           // GAS per access box per alphabet node (Fixed12)
 		WithdrawFee:       1_0000_0000, // 1.0 GAS (Fixed8)
 		AlphabetNames:     make([]string, 0, credSize),
+		TombstoneLifetime: 604800, // one week in seconds
 	}
 
 	appDir, err := filepath.Abs(appDir)

@@ -53,6 +53,7 @@ const (
 	netmapEigenTrustAlphaKey      = "EigenTrustAlpha"
 	netmapBasicIncomeRateKey      = "BasicIncomeRate"
 	netmapWithdrawFeeKey          = "WithdrawFee"
+	netmapTombstoneLifetimeKey    = "TombstoneLifetime"
 
 	defaultEigenTrustIterations = 4
 	defaultEigenTrustAlpha      = "0.1"
@@ -416,6 +417,7 @@ func (c *initializeContext) getContractDeployData(ctrHash util.Uint160, ctrName 
 			{netmapAccessBoxFeeKey, accessBoxFeeInitFlag},
 			{netmapBasicIncomeRateKey, incomeRateInitFlag},
 			{netmapWithdrawFeeKey, withdrawFeeInitFlag},
+			{netmapTombstoneLifetimeKey, tombstoneLifetimeFlag},
 		} {
 			i64, err := unwrap.Int64(c.ReadOnlyInvoker.Call(ctrHash, "config", kf.key))
 			if err != nil {

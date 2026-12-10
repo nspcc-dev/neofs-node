@@ -21,6 +21,7 @@ func TestSetConfigCompletion(t *testing.T) {
 		"MaxObjectSize=",
 		"WithdrawFee=",
 		"EigenTrustAlpha=",
+		"TombstoneLifetime=",
 	}, completions)
 	require.Equal(t, cobra.ShellCompDirectiveNoSpace, directive)
 }

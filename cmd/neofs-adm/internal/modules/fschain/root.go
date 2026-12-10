@@ -29,6 +29,7 @@ const (
 	containerAliasFeeInitFlag = "network.fee.container_alias"
 	accessBoxFeeInitFlag      = "network.fee.access_box"
 	withdrawFeeInitFlag       = "network.fee.withdraw"
+	tombstoneLifetimeFlag     = "network.tombstone_lifetime"
 	containerDumpFlag         = "dump"
 	containerContractFlag     = "container-contract"
 	containerIDsFlag          = "cid"
