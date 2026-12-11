@@ -87,14 +87,15 @@ func TestReadEmbeddedContracts(t *testing.T) {
 	require.NoError(t, readEmbeddedContracts(&prm))
 
 	for name, c := range map[string]deploy.CommonDeployPrm{
-		"NameService":        prm.NNS.Common,
-		"NeoFS Alphabet":     prm.AlphabetContract.Common,
-		"NeoFS Balance":      prm.BalanceContract.Common,
-		"NeoFS Container":    prm.ContainerContract.Common,
-		"NeoFS Netmap":       prm.NetmapContract.Common,
-		"NeoFS Notary Proxy": prm.ProxyContract.Common,
-		"NeoFS Reputation":   prm.ReputationContract.Common,
-		"NeoFS Access Box":   prm.AccessBoxContract.Common,
+		"NameService":          prm.NNS.Common,
+		"NeoFS Alphabet":       prm.AlphabetContract.Common,
+		"NeoFS Balance":        prm.BalanceContract.Common,
+		"NeoFS Container":      prm.ContainerContract.Common,
+		"NeoFS Netmap":         prm.NetmapContract.Common,
+		"NeoFS Notary Proxy":   prm.ProxyContract.Common,
+		"NeoFS Reputation":     prm.ReputationContract.Common,
+		"NeoFS Access Box":     prm.AccessBoxContract.Common,
+		"NeoFS Secret Sharing": prm.SecretSharingContract,
 	} {
 		require.Equal(t, name, c.Manifest.Name)
 		require.NotEmpty(t, c.NEF.Script)

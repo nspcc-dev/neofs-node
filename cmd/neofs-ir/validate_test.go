@@ -275,6 +275,9 @@ func TestCheckForUnknownFieldsExample(t *testing.T) {
 				Endpoint: "localhost:8090",
 			},
 		},
+		SecretSharing: config.SecretSharing{
+			ParticipantFile: "/etc/neofs/secret-sharing.json",
+		},
 		Node: config.Node{
 			PersistentState: config.PersistentState{
 				Path: ".neofs-ir-state",

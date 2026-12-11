@@ -65,25 +65,35 @@ func dumpContractHashes(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	var contracts = make([]string, 0, irSize+len(contractList))
+	contracts := make([]string, 0, irSize+len(contractList)+1)
 	for i := range irSize {
 		contracts = append(contracts, getAlphabetNNSDomain(i))
 	}
 	contracts = append(contracts, contractList...)
 
-	for _, ctrName := range contracts {
-		h, err := nnsReader.ResolveFSContract(ctrName)
-		if err != nil {
-			return fmt.Errorf("can't resolve %s contract: %w", ctrName, err)
-		}
-		infos = append(infos, contractDumpInfo{name: ctrName, hash: h})
+	infos, err = appendFSContractHashes(infos, contracts, nnsReader.ResolveFSContract)
+	if err != nil {
+		return err
 	}
-
 	fillContractVersion(cmd, c, infos)
 	fillContractExpiration(c, infos)
 	printContractInfo(cmd, infos)
 
 	return nil
+}
+
+func appendFSContractHashes(infos []contractDumpInfo, required []string, resolve func(string) (util.Uint160, error)) ([]contractDumpInfo, error) {
+	for _, name := range append(required, nns.NameSecretSharing) {
+		hash, err := resolve(name)
+		if name == nns.NameSecretSharing && (errors.Is(err, nns.ErrDomainNotFound) || errors.Is(err, nns.ErrRecordNotFound)) {
+			continue // Secret Sharing may not have been deployed or registered yet.
+		}
+		if err != nil {
+			return nil, fmt.Errorf("can't resolve %s contract: %w", name, err)
+		}
+		infos = append(infos, contractDumpInfo{name: name, hash: hash})
+	}
+	return infos, nil
 }
 
 func dumpCustomZoneHashes(cmd *cobra.Command, nnsHash util.Uint160, zone string, c Client) error {
