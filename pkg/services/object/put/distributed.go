@@ -134,6 +134,8 @@ type distributedTarget struct {
 
 	replicateV1RequestMtx sync.RWMutex
 	replicateV1Request    replicateV1Request
+
+	resultID oid.ID
 }
 
 type nodeDesc struct {
@@ -313,7 +315,18 @@ func (t *distributedTarget) handleObject(hdr object.Object, chunks [][]byte) err
 		return err
 	}
 
-	return t.saveObject(hdr, chunks)
+	err = t.saveObject(hdr, chunks)
+	if err != nil && !errors.Is(err, apistatus.ErrIncomplete) {
+		return err
+	}
+
+	if parentID := hdr.GetParentID(); !parentID.IsZero() {
+		t.resultID = parentID
+	} else {
+		t.resultID = hdr.GetID()
+	}
+
+	return err
 }
 
 func (t *distributedTarget) saveObject(hdr object.Object, chunks [][]byte) error {

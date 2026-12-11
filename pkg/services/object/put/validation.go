@@ -158,7 +158,8 @@ func (t *validatingTarget) copyPayload(readChunkFn ReadChunkFunc) (oid.ID, error
 			opts.SetModifySplitLeafFunc(t.modifySplitLeafFn)
 		}
 
-		return slicer.Copy(t.ctx, *t.cachedHeader, t.sessionSigner, readCheckedChunkFn, t.distributedTarget.handleObject, opts)
+		err := slicer.Copy(t.ctx, *t.cachedHeader, t.sessionSigner, readCheckedChunkFn, t.distributedTarget.handleObject, opts)
+		return t.distributedTarget.resultID, err
 	}
 
 	var chunks [][]byte
