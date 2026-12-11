@@ -5,6 +5,7 @@ Changelog for NeoFS Node
 
 ### Added
 - Control service documentation (`docs/control-service.md`) highlighting local-only usage (#4421)
+- Maintenance mode documentation (`docs/maintenance.md`): what a node in maintenance stores, how other nodes treat it, what limits a maintenance (#4434)
 
 ### Fixed
 - `blobstor.allow_depth_change` set in `storage.shard_defaults` was ignored (#4400)
