@@ -32,6 +32,7 @@ var setConfigKnownArgs = []string{
 	netmapMaxObjectSizeKey + "=",
 	netmapWithdrawFeeKey + "=",
 	netmapEigenTrustAlphaKey + "=",
+	netmapTombstoneLifetimeKey + "=",
 }
 
 func dumpNetworkConfig(cmd *cobra.Command, _ []string) error {
@@ -82,7 +83,8 @@ func dumpNetworkConfig(cmd *cobra.Command, _ []string) error {
 			netmapContainerFeeKey, netmapContainerAliasFeeKey,
 			netmapEigenTrustIterationsKey,
 			netmapEpochKey,
-			netmapMaxObjectSizeKey, netmapWithdrawFeeKey:
+			netmapMaxObjectSizeKey, netmapWithdrawFeeKey,
+			netmapTombstoneLifetimeKey:
 			nbuf := make([]byte, 8)
 			copy(nbuf, v)
 			n := binary.LittleEndian.Uint64(nbuf)
@@ -160,7 +162,8 @@ func parseConfigPair(kvStr string, force bool) (key string, val any, err error) 
 		netmapContainerFeeKey, netmapContainerAliasFeeKey,
 		netmapEigenTrustIterationsKey,
 		netmapEpochKey,
-		netmapMaxObjectSizeKey, netmapWithdrawFeeKey:
+		netmapMaxObjectSizeKey, netmapWithdrawFeeKey,
+		netmapTombstoneLifetimeKey:
 		val, err = strconv.ParseInt(valRaw, 10, 64)
 		if err != nil {
 			err = fmt.Errorf("invalid value for %s key, expected int, got '%s'", key, valRaw)

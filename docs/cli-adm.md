@@ -35,9 +35,10 @@ Config example:
 rpc-endpoint: https://address:port # sidechain RPC node endpoint
 alphabet-wallets: /path            # path to consensus node / alphabet wallets storage
 network:
-  max_object_size: 67108864 # max size of a single NeoFS object, bytes
-  epoch_duration: 240       # duration of a NeoFS epoch in blocks, consider block generation frequency in the sidechain
-  basic_income_rate: 0      # basic income rate, for private consider 0
+  max_object_size: 67108864  # max size of a single NeoFS object, bytes
+  epoch_duration: 240        # duration of a NeoFS epoch in blocks, consider block generation frequency in the sidechain
+  basic_income_rate: 0       # basic income rate, for private consider 0
+  tombstone_lifetime: 604800 # tombstone lifetime in seconds
   fee:
     candidate: 0 # inner ring candidate registration fee, for private installation consider 0
     container: 0 # container creation fee, for private installation consider 0

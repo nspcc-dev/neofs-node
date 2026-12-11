@@ -2,6 +2,7 @@ package deletesvc
 
 import (
 	netmapcore "github.com/nspcc-dev/neofs-node/pkg/core/netmap"
+	timecore "github.com/nspcc-dev/neofs-node/pkg/core/time"
 	putsvc "github.com/nspcc-dev/neofs-node/pkg/services/object/put"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/util"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
@@ -22,8 +23,9 @@ type Option func(*cfg)
 type NetworkInfo interface {
 	netmapcore.State
 
-	// TombstoneLifetime must return the lifespan of the tombstones
-	// in the NeoFS epochs.
+	// TombstoneLifetime must return the global lifespan time settings
+	// in seconds or any non-nil error that does not allow this to be
+	// done.
 	TombstoneLifetime() (uint64, error)
 
 	// LocalNodeID returns user ID of the local storage node. Result must not be nil.
@@ -43,6 +45,8 @@ type cfg struct {
 	keyStorage *util.KeyStorage
 
 	nnsResolver session.NNSResolver
+
+	timeProvider timecore.Provider
 }
 
 func defaultCfg() *cfg {
@@ -97,5 +101,12 @@ func WithKeyStorage(ks *util.KeyStorage) Option {
 func WithNNSResolver(resolver session.NNSResolver) Option {
 	return func(c *cfg) {
 		c.nnsResolver = resolver
+	}
+}
+
+// WithTimeProvider returns option to set current time provider.
+func WithTimeProvider(tp timecore.Provider) Option {
+	return func(c *cfg) {
+		c.timeProvider = tp
 	}
 }

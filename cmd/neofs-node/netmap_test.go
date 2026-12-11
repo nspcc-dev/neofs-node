@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"maps"
 	"testing"
 
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
@@ -14,40 +15,90 @@ import (
 )
 
 func TestBuildNetworkInfo(t *testing.T) {
-	for _, tc := range []struct {
-		name         string
-		accessBoxFee uint64
-	}{
-		{name: "zero AccessBoxFee", accessBoxFee: 0},
-		{name: "non-zero AccessBoxFee", accessBoxFee: 42},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cfg := netmapClient.NetworkConfiguration{
-				MaxObjectSize:        64 << 20,
-				StoragePrice:         0,
-				EpochDuration:        240,
-				ContainerFee:         1000,
-				ContainerAliasFee:    500,
-				AccessBoxFee:         tc.accessBoxFee,
-				EigenTrustIterations: 4,
-				EigenTrustAlpha:      0.1,
-				WithdrawalFee:        0,
+	t.Run("zero", func(t *testing.T) {
+		var (
+			zeroCfg netmapClient.NetworkConfiguration
+			ni      = buildNetworkInfo(2, 10, 15405, 1000, zeroCfg)
+		)
+
+		var decoded netmap.NetworkInfo
+		require.NoError(t, decoded.FromProtoMessage(ni.ProtoMessage()))
+
+		// known config values
+		require.Zero(t, decoded.MaxObjectSize())
+		require.Zero(t, decoded.StoragePrice())
+		require.Zero(t, decoded.EpochDuration())
+		require.Zero(t, decoded.ContainerFee())
+		require.Zero(t, decoded.NamedContainerFee())
+		require.Zero(t, decoded.NumberOfEigenTrustIterations())
+		require.Zero(t, decoded.EigenTrustAlpha())
+		require.Zero(t, decoded.WithdrawalFee())
+		require.Zero(t, decoded.TombstoneLifetime())
+
+		// raw config values (predefined)
+		require.Len(t, maps.Collect(decoded.RawNetworkParameters()), 1)
+		require.EqualValues(t, binary.LittleEndian.AppendUint64(nil, 0), decoded.RawNetworkParameter(netmapClient.AccessBoxFeeConfig))
+	})
+
+	t.Run("non-zero", func(t *testing.T) {
+		const (
+			maxObjectSize        = 64 << 20
+			storagePrice         = 0
+			epochDuration        = 240
+			containerFee         = 1000
+			containerAliasFee    = 500
+			accessBoxFee         = 42
+			eigenTrustIterations = 4
+			eigenTrustAlpha      = 0.1
+			withdrawalFee        = 0
+			tombstoneLifetime    = 98786
+
+			raw1K = "EmptyRaw"
+			raw2K = "NonEmptyRaw"
+			raw2V = "v"
+		)
+
+		var (
+			cfg = netmapClient.NetworkConfiguration{
+				MaxObjectSize:        maxObjectSize,
+				StoragePrice:         storagePrice,
+				EpochDuration:        epochDuration,
+				ContainerFee:         containerFee,
+				ContainerAliasFee:    containerAliasFee,
+				AccessBoxFee:         accessBoxFee,
+				EigenTrustIterations: eigenTrustIterations,
+				EigenTrustAlpha:      eigenTrustAlpha,
+				WithdrawalFee:        withdrawalFee,
+				TombstoneLifetime:    tombstoneLifetime,
 				Raw: []netmapClient.RawNetworkParameter{
-					{Name: "EmptyRaw", Value: nil},
-					{Name: "NonEmptyRaw", Value: []byte("v")},
+					{Name: raw1K, Value: nil},
+					{Name: raw2K, Value: []byte(raw2V)},
 				},
 			}
 
-			ni := buildNetworkInfo(2, 10, 15405, 1000, cfg)
+			ni = buildNetworkInfo(2, 10, 15405, 1000, cfg)
+		)
 
-			var decoded netmap.NetworkInfo
-			require.NoError(t, decoded.FromProtoMessage(ni.ProtoMessage()))
-			require.Equal(t, binary.LittleEndian.AppendUint64(nil, tc.accessBoxFee),
-				decoded.RawNetworkParameter(netmapClient.AccessBoxFeeConfig))
-			require.Nil(t, decoded.RawNetworkParameter("EmptyRaw"))
-			require.Equal(t, []byte("v"), decoded.RawNetworkParameter("NonEmptyRaw"))
-		})
-	}
+		var decoded netmap.NetworkInfo
+		require.NoError(t, decoded.FromProtoMessage(ni.ProtoMessage()))
+
+		// known config values
+		require.EqualValues(t, maxObjectSize, decoded.MaxObjectSize())
+		require.EqualValues(t, storagePrice, decoded.StoragePrice())
+		require.EqualValues(t, epochDuration, decoded.EpochDuration())
+		require.EqualValues(t, containerFee, decoded.ContainerFee())
+		require.EqualValues(t, containerAliasFee, decoded.NamedContainerFee())
+		require.EqualValues(t, eigenTrustIterations, decoded.NumberOfEigenTrustIterations())
+		require.EqualValues(t, eigenTrustAlpha, decoded.EigenTrustAlpha())
+		require.EqualValues(t, withdrawalFee, decoded.WithdrawalFee())
+		require.EqualValues(t, tombstoneLifetime, decoded.TombstoneLifetime())
+
+		// raw config values (predefined)
+		require.Len(t, maps.Collect(decoded.RawNetworkParameters()), 2)
+		require.EqualValues(t, binary.LittleEndian.AppendUint64(nil, accessBoxFee), decoded.RawNetworkParameter(netmapClient.AccessBoxFeeConfig))
+		require.Nil(t, decoded.RawNetworkParameter(raw1K))
+		require.EqualValues(t, []byte(raw2V), decoded.RawNetworkParameter(raw2K))
+	})
 }
 
 func TestSetNetmapStatus_FailedOnlineAfterOffline(t *testing.T) {

@@ -310,8 +310,6 @@ type cfgObject struct {
 
 	cfgLocalStorage cfgLocalStorage
 
-	tombstoneLifetime uint64
-
 	quotasTTL time.Duration
 	placement *placement.Service
 }
@@ -459,8 +457,7 @@ func initCfg(appCfg *config.Config) *cfg {
 		proxyScriptHash: c.proxySH,
 	}
 	c.cfgObject = cfgObject{
-		tombstoneLifetime: appCfg.Object.Delete.TombstoneLifetime,
-		quotasTTL:         c.appCfg.FSChain.QuotaCacheTTL,
+		quotasTTL: c.appCfg.FSChain.QuotaCacheTTL,
 	}
 	c.cfgReputation = cfgReputation{
 		workerPool: reputationWorkerPool,

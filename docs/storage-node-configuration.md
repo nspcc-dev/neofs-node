@@ -380,15 +380,3 @@ replicator:
 |------------------------------|------------|---------------|----------------------------------------------------------------------------------------------------------|
 | `put_timeout`                | `duration` | `1m`          | Timeout for performing the `PUT` operation.                                                              |
 | `disable_post_initial_queue` | `bool`     | `false`       | Disables enqueueing of post-initial replication tasks into the replicator queue after initial placement. |
-
-# `object` section
-Contains object-service related parameters.
-
-```yaml
-object:
-  delete.tombstone_lifetime: 10
-```
-
-| Parameter                   | Type  | Default value | Description                                                                                    |
-|-----------------------------|-------|---------------|------------------------------------------------------------------------------------------------|
-| `delete.tombstone_lifetime` | `int` | `5`           | Tombstone lifetime for removed objects in epochs.                                              |

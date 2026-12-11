@@ -20,12 +20,16 @@ Changelog for NeoFS Node
 
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)
+- Tombstone lifetime is now 1 week by default (#2248)
 
 ### Removed
+- SN's `object.delete.tombstone_lifetime` config value support (#4409)
 
 ### Updated
 
 ### Updating from v0.59.0
+Storage node's `object.delete.tombstone_lifetime` should be removed from config files, it is not supported anymore,
+global network value is taken instead (1 week by default now).
 
 ## [0.59.0] - 2026-12-03
 
