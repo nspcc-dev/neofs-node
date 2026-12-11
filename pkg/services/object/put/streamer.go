@@ -360,7 +360,7 @@ func cloneNodes(orig [][]netmap.NodeInfo) [][]netmap.NodeInfo {
 }
 
 func (p *Streamer) SendPayload(payload []byte) (oid.ID, error) {
-	var done bool
+	done := len(payload) == 0
 	readChunkFn := func() ([]byte, error) {
 		if done {
 			return nil, io.EOF
