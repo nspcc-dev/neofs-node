@@ -547,7 +547,15 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 		}
 
 		if s.fsChain.LocalNodeUnderMaintenance() {
-			return s.sendStatusPutResponse(gStream, apistatus.ErrNodeUnderMaintenance, reqFirst)
+			// ready TOMBSTONE and LOCK objects sent for local storage are taken, as on
+			// replication: without them the node serves removed objects and removes
+			// locked ones
+			first := reqFirst.GetBody().GetInit()
+			typ := first.GetHeader().GetObjectType()
+			if reqFirst.GetMetaHeader().GetTtl() != 1 || first.GetSignature() == nil ||
+				typ != protoobject.ObjectType_TOMBSTONE && typ != protoobject.ObjectType_LOCK {
+				return s.sendStatusPutResponse(gStream, apistatus.ErrNodeUnderMaintenance, reqFirst)
+			}
 		}
 
 		if req.Body == nil {

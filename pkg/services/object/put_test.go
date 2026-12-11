@@ -30,6 +30,7 @@ import (
 	netmaptest "github.com/nspcc-dev/neofs-sdk-go/netmap/test"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
+	oidtest "github.com/nspcc-dev/neofs-sdk-go/object/id/test"
 	protoencoding "github.com/nspcc-dev/neofs-sdk-go/proto/encoding"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
 	iprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
@@ -161,6 +162,18 @@ func (m *mockedObjectStorage) IsLocked(context.Context, oid.Address) (bool, erro
 	return false, nil
 }
 
+type nopTombstoneVerifier struct{}
+
+func (nopTombstoneVerifier) VerifyTombStoneWithoutPayload(context.Context, object.Object) error {
+	return nil
+}
+
+type maintenanceFSChain struct {
+	nopFSChain
+}
+
+func (maintenanceFSChain) LocalNodeUnderMaintenance() bool { return true }
+
 type noopPutHandler struct {
 	noCallObjectService
 	putSvc *putsvc.Service
@@ -247,6 +260,7 @@ func TestServer_Put(t *testing.T) {
 		putsvc.WithMaxSizeSource(mockedMaxObjectSize{}),
 		putsvc.WithNetworkState(mockedNetworkState{}),
 		putsvc.WithObjectStorage(storage),
+		putsvc.WithTombstoneVerifier(nopTombstoneVerifier{}),
 	)
 
 	srv := objectsvc.New(noopPutHandler{putSvc: putSvc}, fsChain, nil, nil, signer.ECDSAPrivateKey, mtrc, aclChecker, reqInfoExt, nil, fixedFutureTimeProvider{}, zap.NewNop())
@@ -504,6 +518,60 @@ func TestServer_Put(t *testing.T) {
 		require.NotEmpty(t, resp.Body.GetObjectId().GetValue())
 		require.NotNil(t, storage.lastObj)
 		require.Equal(t, payload, storage.lastObj.Payload())
+	})
+
+	t.Run("node under maintenance", func(t *testing.T) {
+		mntSrv := objectsvc.New(noopPutHandler{putSvc: putSvc}, maintenanceFSChain{}, nil, nil, signer.ECDSAPrivateKey, mtrc, aclChecker, reqInfoExt, nil, fixedFutureTimeProvider{}, zap.NewNop())
+
+		for _, tc := range []struct {
+			name      string
+			associate func(*object.Object, oid.ID)
+			unsigned  bool
+			ttl       uint32
+			stored    bool
+		}{
+			{name: "tombstone for local storage", associate: (*object.Object).AssociateDeleted, ttl: 1, stored: true},
+			{name: "lock for local storage", associate: (*object.Object).AssociateLocked, ttl: 1, stored: true},
+			{name: "regular object for local storage", ttl: 1},
+			{name: "tombstone to place", associate: (*object.Object).AssociateDeleted, ttl: 2},
+			{name: "tombstone to form", associate: (*object.Object).AssociateDeleted, unsigned: true, ttl: 1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				storage.lastObj = nil
+
+				obj := object.New(cID, signer.UserID())
+				require.NoError(t, obj.SetExpirationTime(time.Now().Add(time.Hour)))
+				if tc.associate != nil {
+					tc.associate(obj, oidtest.ID())
+				}
+				require.NoError(t, obj.SetVerificationFields(signer))
+				objMsg := obj.ProtoMessage()
+
+				initReq := newInitReq(version.Current().ProtoMessage(), streamID, tc.ttl)
+				initPart := initReq.Body.GetInit()
+				initPart.Header = objMsg.Header
+				if !tc.unsigned {
+					initPart.ObjectId, initPart.Signature = objMsg.ObjectId, objMsg.Signature
+				}
+				var err error
+				initReq.VerifyHeader, err = neofscrypto.SignRequest(signer, initReq, magicNumber, protoobject.ObjectService_Put_FullMethodName, nil)
+				require.NoError(t, err)
+
+				stubStream := &stubPutServerStream{ctx: t.Context(), reqs: []*protoobject.PutRequest{initReq}}
+				require.NoError(t, mntSrv.Put(stubStream))
+				require.NotNil(t, stubStream.resp)
+
+				if !tc.stored {
+					require.EqualValues(t, protostatus.NodeUnderMaintenance, stubStream.resp.MetaHeader.GetStatus().GetCode())
+					require.Nil(t, storage.lastObj)
+					return
+				}
+
+				require.Nil(t, stubStream.resp.MetaHeader.GetStatus())
+				require.NotNil(t, storage.lastObj)
+				require.Equal(t, obj.Type(), storage.lastObj.Type())
+			})
+		}
 	})
 
 	t.Run("SDK client 2.29+ put", func(t *testing.T) {
