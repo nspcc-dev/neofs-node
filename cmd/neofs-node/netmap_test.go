@@ -12,6 +12,7 @@ import (
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestBuildNetworkInfo(t *testing.T) {
@@ -116,10 +117,30 @@ func TestSetNetmapStatus_FailedOnlineAfterOffline(t *testing.T) {
 	c.cfgNetmap.state = newNetworkState(c.log, 0)
 	c.cfgNetmap.state.setControlNetmapStatus(control.NetmapStatus_OFFLINE)
 	c.cfgNetmap.reBoostrapTurnedOff.Store(true)
+	c.isMaintenance.Store(true)
 
 	err = c.SetNetmapStatus(control.NetmapStatus_ONLINE)
 	require.ErrorIs(t, err, client.ErrConnectionLost)
 	require.True(t, c.cfgNetmap.reBoostrapTurnedOff.Load())
+	require.True(t, c.isMaintenance.Load())
+}
+
+func TestStopMaintenance(t *testing.T) {
+	core, logs := observer.New(zap.InfoLevel)
+
+	var c cfg
+	c.log = zap.New(core)
+	c.cfgNetmap.state = newNetworkState(c.log, 0)
+
+	c.stopMaintenance()
+	require.Zero(t, logs.Len(), "the node was not in maintenance")
+
+	c.startMaintenance()
+	logs.TakeAll()
+
+	c.stopMaintenance()
+	require.False(t, c.isMaintenance.Load())
+	require.Equal(t, 1, logs.Len())
 }
 
 func TestLocalNodeInfoState(t *testing.T) {
