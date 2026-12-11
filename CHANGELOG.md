@@ -14,6 +14,8 @@ Changelog for NeoFS Node
 - SN dropped out of the network map a few epochs after it was set online again from offline with `neofs-cli control set-status` (#4412)
 - `neofs-cli netmap nodeinfo` (`LocalNodeInfo` RPC) reported `state: offline` for every node (#4412)
 - Policer re-created EC parts of a node in maintenance that did not answer (#4412)
+- GET, HEAD and SEARCH handled by a node outside the container, and GET of EC objects, failed with "node is under maintenance" although other container nodes could serve the request (#4425)
+- SEARCH handled by a node outside the container returned an empty response without a status when no container node was available (#4425)
 
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)

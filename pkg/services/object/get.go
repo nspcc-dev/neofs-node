@@ -639,7 +639,7 @@ func (x *getECTransport) copyRemotePart(ctx context.Context, conn *grpc.ClientCo
 			return false, 0, 0, 0, err
 		}
 
-		if code == protostatus.ObjectNotFound {
+		if code == protostatus.ObjectNotFound || code == protostatus.NodeUnderMaintenance && prog == (getStreamProgress{}) {
 			respBuf.Free()
 			if prog.headWas {
 				return false, 0, 0, 0, errors.New("received object not found status after header")
@@ -763,7 +763,7 @@ func (x *getECTransport) copyRemotePartRangeWithRequest(ctx context.Context, con
 			return 0, err
 		}
 
-		if code == protostatus.ObjectNotFound {
+		if code == protostatus.ObjectNotFound || code == protostatus.NodeUnderMaintenance && copied == 0 {
 			respBuf.Free()
 			return 0, nil
 		}

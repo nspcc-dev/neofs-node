@@ -82,6 +82,11 @@ func getStatusCodeFromResponseMetaHeader(buffers iprotobuf.BuffersSlice) (uint32
 	return code, nil
 }
 
+func isMaintenanceResponse(respBuf mem.BufferSlice) bool {
+	code, _, err := handleResponseCodeAndBody(respBuf)
+	return err == nil && code == protostatus.NodeUnderMaintenance
+}
+
 type callServerStreamGRPCFunc = func(context.Context, *grpc.ClientConn, any) (grpc.ClientStream, error)
 
 func forwardServerStreamRequest(ctx context.Context, req any, respStream grpc.ServerStream, node clientcore.MultiAddressClient, callFn callServerStreamGRPCFunc) error {
@@ -96,6 +101,9 @@ func forwardServerStreamRequest(ctx context.Context, req any, respStream grpc.Se
 }
 
 func forwardServerStreamRequestGRPC(ctx context.Context, req any, respStream grpc.ServerStream, conn *grpc.ClientConn, callFn callServerStreamGRPCFunc) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	stream, err := callFn(ctx, conn, req)
 	if err != nil {
 		if igrpc.IsUnavailable(err) {
@@ -114,6 +122,11 @@ func forwardServerStreamRequestGRPC(ctx context.Context, req any, respStream grp
 				return nil
 			}
 			return fmt.Errorf("read response from stream: %w", err)
+		}
+
+		if first && isMaintenanceResponse(respBuf) {
+			respBuf.Free()
+			return getsvc.ErrUnavailableNode
 		}
 
 		if err = respStream.SendMsg(respBuf); err != nil {

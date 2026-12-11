@@ -86,8 +86,9 @@ type GetECRequestTransport interface {
 	// CopyECParentHeaderAndPayloadFromRemoteFirstPart converts it to
 	// [*object.SplitInfoError] and returns.
 	//
-	// If the node responds with any failure status other than 'not found', the
-	// response is copied to the client and [ErrResponded] is returned.
+	// If the node responds with any failure status other than 'not found' and
+	// 'node is under maintenance', the response is copied to the client and
+	// [ErrResponded] is returned.
 	//
 	// If the node responds with object of LINK type, [ErrLinker] is returned.
 	//
@@ -110,8 +111,9 @@ type GetECRequestTransport interface {
 	//
 	// If response stream fails, [ErrResponseStreamFailure] is returned.
 	//
-	// If the node responds with any failure status other than 'not found', the
-	// response is copied to the client and [ErrResponded] is returned.
+	// If the node responds with any failure status other than 'not found' and
+	// 'node is under maintenance', the response is copied to the client and
+	// [ErrResponded] is returned.
 	//
 	// Otherwise, no error is returned. Copying can be incomplete in this case.
 	//
