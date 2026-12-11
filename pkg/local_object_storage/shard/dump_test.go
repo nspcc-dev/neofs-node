@@ -1,15 +1,15 @@
 package shard_test
 
 import (
-	"bytes"
 	"crypto/rand"
+	"encoding/binary"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 	"testing/synctest"
 
-	"github.com/klauspost/compress/zstd"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor/fstree"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/shard"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/shard/mode"
@@ -272,81 +272,93 @@ func TestDumpIgnoreErrors(t *testing.T) {
 
 	dir := t.TempDir()
 	bsPath := filepath.Join(dir, "blob")
-	sOpts := func(sw uint64) []shard.Option {
-		return []shard.Option{
-			shard.WithBlobstor(fstree.New(
-				fstree.WithPath(bsPath),
-				fstree.WithDepth(1)),
-			),
-		}
+	sOpts := []shard.Option{
+		shard.WithBlobstor(fstree.New(
+			fstree.WithPath(bsPath),
+			fstree.WithDepth(1)),
+		),
 	}
 	wcPath := filepath.Join(dir, "writecache")
 	wcOpts := []writecache.Option{
 		writecache.WithPath(wcPath),
 	}
-	sh := newCustomShard(t, dir, true, wcOpts, sOpts(2)...)
+	sh := newCustomShard(t, dir, true, wcOpts, sOpts...)
+	defer releaseShard(sh, t)
 
-	objects := make([]*object.Object, objCount)
 	for i := range objCount {
 		size := (wcSmallObjectSize << (i % 4)) - headerSize
 		obj := generateObjectWithPayload(cidtest.ID(), make([]byte, size))
-		objects[i] = obj
-
-		err := sh.Put(objects[i], nil)
-		require.NoError(t, err)
+		require.NoError(t, sh.Put(obj, nil))
 	}
 
-	releaseShard(sh, t)
-
-	b := bytes.NewBuffer(nil)
-	badObject := make([]byte, 1000)
-	enc, err := zstd.NewWriter(b)
-	require.NoError(t, err)
-	corruptedData := enc.EncodeAll(badObject, nil)
-	for i := 4; i < len(corruptedData); i++ {
-		corruptedData[i] ^= 0xFF
-	}
-
-	// There are 3 different types of errors to consider.
-	// To setup environment we use implementation details so this test must be updated
-	// if any of them are changed.
-	{
-		// 1. Invalid object in fs tree.
-		// 1.1. Invalid compressed data.
-		addr := cidtest.ID().EncodeToString() + "." + objecttest.ID().EncodeToString()
-		dirName := filepath.Join(bsPath, addr[:2])
-		require.NoError(t, os.MkdirAll(dirName, os.ModePerm))
-		require.NoError(t, os.WriteFile(filepath.Join(dirName, addr[2:]), corruptedData, os.ModePerm))
-
-		// 1.2. Unreadable file.
-		addr = cidtest.ID().EncodeToString() + "." + objecttest.ID().EncodeToString()
-		dirName = filepath.Join(bsPath, addr[:2])
-		require.NoError(t, os.MkdirAll(dirName, os.ModePerm))
-
-		fname := filepath.Join(dirName, addr[2:])
-		require.NoError(t, os.WriteFile(fname, []byte{}, 0))
-
-		// 1.3. Unreadable dir.
-		require.NoError(t, os.MkdirAll(filepath.Join(bsPath, "ZZ"), 0))
-	}
-
-	sh = newCustomShard(t, dir, true, wcOpts, sOpts(3)...)
 	require.NoError(t, sh.SetMode(mode.ReadOnly))
 
-	{
-		// 2. Invalid object in write-cache. Note that because shard is read-only
-		//    the object won't be flushed.
-		addr := cidtest.ID().EncodeToString() + "." + objecttest.ID().EncodeToString()
-		dir := filepath.Join(wcPath, addr[:1])
-		require.NoError(t, os.MkdirAll(dir, os.ModePerm))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, addr[1:]), nil, 0))
+	checkDump := func(t *testing.T, expectedErr error) {
+		t.Helper()
+
+		_, err := sh.Dump(io.Discard, false)
+		require.ErrorIs(t, err, expectedErr)
+
+		f, err := os.Create(filepath.Join(t.TempDir(), "out.dump"))
+		require.NoError(t, err)
+		res, err := sh.Dump(f, true)
+		require.NoError(t, f.Close())
+		require.NoError(t, err)
+		require.Equal(t, objCount, res)
 	}
 
-	out := filepath.Join(t.TempDir(), "out.dump")
-	f, err := os.Create(out)
-	require.NoError(t, err)
-	res, err := sh.Dump(f, true)
-	require.NoError(t, f.Close())
-	require.NoError(t, err)
-	require.Equal(t, objCount, res)
+	writeFSTreeFile := func(t *testing.T, root string, depth int, addr string, data []byte, perm os.FileMode) {
+		t.Helper()
+
+		parts := make([]string, 0, depth+1)
+		parts = append(parts, root)
+		for range depth {
+			parts = append(parts, addr[:1])
+			addr = addr[1:]
+		}
+		dirName := filepath.Join(parts...)
+		require.NoError(t, os.MkdirAll(dirName, os.ModePerm))
+
+		filePath := filepath.Join(dirName, addr)
+		require.NoError(t, os.WriteFile(filePath, data, perm))
+		t.Cleanup(func() {
+			require.NoError(t, os.Remove(filePath))
+		})
+	}
+
+	t.Run("blobstor malformed combined file", func(t *testing.T) {
+		objID := objecttest.ID()
+		addr := objID.EncodeToString() + "." + cidtest.ID().EncodeToString()
+
+		// Truncated combined-object file: 0x7f prefix, version 0, object ID, length.
+		var malformed [2 + 32 + 4 + 1]byte
+		malformed[0] = 0x7f
+		copy(malformed[2:], objID[:])
+		binary.BigEndian.PutUint32(malformed[2+len(objID):], 10)
+
+		writeFSTreeFile(t, bsPath, 1, addr, malformed[:], os.ModePerm)
+		checkDump(t, io.ErrUnexpectedEOF)
+	})
+
+	t.Run("blobstor unreadable file", func(t *testing.T) {
+		addr := objecttest.ID().EncodeToString() + "." + cidtest.ID().EncodeToString()
+		writeFSTreeFile(t, bsPath, 1, addr, nil, 0)
+		checkDump(t, fs.ErrPermission)
+	})
+
+	t.Run("blobstor unreadable dir", func(t *testing.T) {
+		badDir := filepath.Join(bsPath, "ZZ")
+		require.NoError(t, os.Mkdir(badDir, 0))
+		t.Cleanup(func() {
+			require.NoError(t, os.Chmod(badDir, os.ModePerm))
+			require.NoError(t, os.Remove(badDir))
+		})
+		checkDump(t, fs.ErrPermission)
+	})
+
+	t.Run("write-cache unreadable file", func(t *testing.T) {
+		addr := objecttest.ID().EncodeToString() + "." + cidtest.ID().EncodeToString()
+		writeFSTreeFile(t, wcPath, 2, addr, nil, 0)
+		checkDump(t, fs.ErrPermission)
+	})
 }
