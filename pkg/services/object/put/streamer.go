@@ -171,7 +171,7 @@ func (p *Streamer) initTarget(prm *PutInitPrm) error {
 		sessionSigner:     sessionSigner,
 		sessionV2Token:    sTokenV2,
 		sessionV1Token:    sToken,
-		splitModifier:     splitModifier,
+		modifySplitLeafFn: splitModifier,
 	}
 
 	return nil

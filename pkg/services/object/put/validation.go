@@ -56,7 +56,7 @@ type validatingTarget struct {
 	sessionV2Token *sessionv2.Token
 	sessionV1Token *session.Object
 
-	splitModifier slicer.ModifyObjectFunc
+	modifySplitLeafFn slicer.ModifyObjectFunc
 }
 
 var (
@@ -154,8 +154,8 @@ func (t *validatingTarget) copyPayload(readChunkFn ReadChunkFunc) (oid.ID, error
 		} else if t.sessionV1Token != nil {
 			opts.SetSession(*t.sessionV1Token)
 		}
-		if t.splitModifier != nil {
-			opts.SetSplitChainModifier(t.splitModifier)
+		if t.modifySplitLeafFn != nil {
+			opts.SetModifySplitLeafFunc(t.modifySplitLeafFn)
 		}
 
 		return slicer.Copy(t.ctx, *t.cachedHeader, t.sessionSigner, readCheckedChunkFn, t.distributedTarget.handleObject, opts)
