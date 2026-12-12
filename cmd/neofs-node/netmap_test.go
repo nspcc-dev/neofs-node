@@ -167,13 +167,18 @@ func TestLocalNodeInfoState(t *testing.T) {
 }
 
 func TestNetmapStatusMetric(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	defaultReg := prometheus.DefaultRegisterer
+	prometheus.DefaultRegisterer = reg
+	t.Cleanup(func() { prometheus.DefaultRegisterer = defaultReg })
+
 	s := newNetworkState(zap.NewNop(), 0)
 	_ = metrics.NewNodeMetrics("any_version", func() int32 {
 		return int32(s.controlNetmapStatus())
 	})
 
 	get := func() float64 {
-		mfs, err := prometheus.DefaultGatherer.Gather()
+		mfs, err := reg.Gather()
 		require.NoError(t, err)
 		for _, mf := range mfs {
 			if mf.GetName() == "neofs_node_state_netmap_status" {
