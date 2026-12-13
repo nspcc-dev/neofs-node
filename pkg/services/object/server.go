@@ -519,12 +519,19 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 			s.metrics.AddPutPayload(len(c))
 		}
 
+		// The payload of an object that comes with its signature is checked
+		// against the checksum from its signed header before the object is stored
+		// or sent on, so signatures of its chunk messages are not verified.
+		_, isInit := req.GetBody().GetObjectPart().(*protoobject.PutRequest_Body_Init_)
+		signedObjChunk := !isInit && reqFirst.GetBody().GetInit().GetSignature() != nil
 		if !firstMessage && util.NewSignatureSchemeRequest(reqFirst.MetaHeader) {
 			if req.MetaHeader != nil {
 				err = s.sendStatusPutResponse(gStream, newBadRequestError("meta header must be empty for chunk messages"), reqFirst)
 				return err
 			}
-			err = icrypto.VerifyStreamRequestSignature(ctx, req, reqFirst.MetaHeader, magicNumber, protoobject.ObjectService_Put_FullMethodName, s.fsChain)
+			if !signedObjChunk {
+				err = icrypto.VerifyStreamRequestSignature(ctx, req, reqFirst.MetaHeader, magicNumber, protoobject.ObjectService_Put_FullMethodName, s.fsChain)
+			}
 		} else {
 			if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
 				err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
@@ -535,9 +542,9 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 				return err
 			}
 
-			if util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
+			if !signedObjChunk && util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
 				err = icrypto.VerifyRequestSignature(ctx, req, magicNumber, protoobject.ObjectService_Put_FullMethodName, s.fsChain)
-			} else {
+			} else if !signedObjChunk {
 				err = icrypto.VerifyRequestSignaturesN3(ctx, req, s.fsChain)
 			}
 		}
