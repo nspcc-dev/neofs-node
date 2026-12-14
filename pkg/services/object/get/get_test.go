@@ -1499,7 +1499,7 @@ func TestDoubleWriteHeaderOnPayloadReadFailure(t *testing.T) {
 	ctx := context.Background()
 	addr := oidtest.Address()
 
-	payloadSize := 1024 * 1024 // 1MB > chunk (256KB)
+	payloadSize := 1024 * 1024 // 1MB > DefaultChunkSize
 	payload := make([]byte, payloadSize)
 	_, _ = rand.Read(payload)
 
@@ -1552,7 +1552,7 @@ func TestDoubleWriteHeaderOnChunkWriteFailure(t *testing.T) {
 	ctx := context.Background()
 	addr := oidtest.Address()
 
-	payloadSize := 1024 * 1024 // 1MB > chunk (256KB)
+	payloadSize := 1024 * 1024 // 1MB > DefaultChunkSize
 	payload := make([]byte, payloadSize)
 	_, _ = rand.Read(payload)
 

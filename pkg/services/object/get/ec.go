@@ -1815,5 +1815,5 @@ func calcECRangeBufferLen(fullPartLen uint64, firstIdx int, firstOff uint64, las
 		bufLen = fullPartLen
 	}
 
-	return min(bufLen, streamChunkSize)
+	return min(bufLen, igrpc.DefaultChunkSize)
 }

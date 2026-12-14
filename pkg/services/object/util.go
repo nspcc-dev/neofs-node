@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	igrpc "github.com/nspcc-dev/neofs-node/internal/grpc"
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
@@ -84,7 +85,7 @@ func (s *Server) sendChunkResponse(respStream grpc.ServerStream, respBuf mem.Buf
 	respChunkLen, chunkLen int, chunkFldTag byte, readStream, responded *int, shiftFunc func([]byte, int, int) iprotobuf.FieldBounds) (bool, error) {
 	remoteSent := respChunkLen == chunkLen
 	if !remoteSent {
-		if respChunkLen <= maxGetResponseChunkLen {
+		if respChunkLen <= igrpc.DefaultChunkSize {
 			localRespBuf, _ := getBufferForChunkGetResponse()
 
 			chunkBuffers.CopyTo(localRespBuf.SliceBuffer[maxChunkOffsetInGetResponse:])
