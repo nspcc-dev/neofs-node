@@ -542,6 +542,45 @@ func testDefaultREPWithType(t *testing.T, typ object.Type) {
 			})
 		})
 
+		// A reserve node under maintenance may have never held the object, so it
+		// must not stand in for the replica of a primary node that does not respond.
+		// The local copy is kept as with any node under maintenance. LOCK, LINK and
+		// TOMBSTONE objects are expected on every node.
+		t.Run("reserve node does not stand in for a primary one", func(t *testing.T) {
+			errs := islices.RepeatElement(len(nodes), error(apistatus.ErrObjectNotFound))
+			errs[0] = nil
+			errs[1] = nil
+			errs[2] = errors.New("transient network error")
+
+			expShortage := uint32(1)
+			if broadcast {
+				expShortage = uint32(len(nodes)) - 3
+			}
+
+			for _, tc := range []struct {
+				name     string
+				localIdx int
+			}{
+				{name: "in container", localIdx: 0},
+				{name: "out container", localIdx: -1},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Run("status response", func(t *testing.T) {
+						errs := slices.Clone(errs)
+						errs[defaultRep] = apistatus.ErrNodeUnderMaintenance
+
+						testRepCheck(t, defaultRep, localObj, nodes, tc.localIdx, true, errs, expShortage, false, slices.Clone(nodes)[defaultRep+1:])
+					})
+					t.Run("network map", func(t *testing.T) {
+						nodes := slices.Clone(nodes)
+						nodes[defaultRep].SetMaintenance()
+
+						testRepCheck(t, defaultRep, localObj, nodes, tc.localIdx, true, errs, expShortage, false, slices.Clone(nodes)[defaultRep+1:])
+					})
+				})
+			}
+		})
+
 		// Regression test: one primary under maintenance (unverified, optimistically
 		// counted as a holder to avoid replication spam) and one primary
 		// returning a transient, non-404, non-maintenance error (also

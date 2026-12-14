@@ -260,7 +260,15 @@ func (p *Policer) processNodes(ctx context.Context, plc *processPlacementContext
 	// Number of copies that are stored on maintenance nodes.
 	var uncheckedCopies int
 
-	handleMaintenance := func(node netmap.NodeInfo) {
+	handleMaintenance := func(node netmap.NodeInfo, primary bool) {
+		if !primary {
+			// A reserve node may have never received the object, so it must not
+			// stand in for a replica that another node has lost. The local copy
+			// is kept as with any node that cannot be checked.
+			plc.needLocalCopy = true
+			return
+		}
+
 		// consider remote nodes under maintenance as problem OK. Such
 		// nodes MAY not respond with object, however, this is how we
 		// prevent spam with new replicas.
@@ -283,6 +291,8 @@ func (p *Policer) processNodes(ctx context.Context, plc *processPlacementContext
 		//   - `LOCK` object removal is a prohibited action in the GC.
 		shortage = uint32(len(nodes))
 	}
+
+	primaryNum := int(shortage)
 
 	// candidates collects nodes that don't hold the object and can receive a
 	// replica. Used both for shortage replication (shortage > 0) and for rebalancing
@@ -311,7 +321,7 @@ func (p *Policer) processNodes(ctx context.Context, plc *processPlacementContext
 
 			shortage--
 		} else if nodes[i].IsMaintenance() {
-			handleMaintenance(nodes[i])
+			handleMaintenance(nodes[i], i < primaryNum)
 		} else {
 			if status := plc.checkedNodes.processStatus(nodes[i]); status >= 0 {
 				if status > 0 {
@@ -334,7 +344,7 @@ func (p *Policer) processNodes(ctx context.Context, plc *processPlacementContext
 			}
 
 			if errors.Is(err, apistatus.ErrNodeUnderMaintenance) {
-				handleMaintenance(nodes[i])
+				handleMaintenance(nodes[i], i < primaryNum)
 			} else if err != nil {
 				p.log.Error("receive object header to check policy compliance",
 					zap.Stringer("object", plc.object.Address),
