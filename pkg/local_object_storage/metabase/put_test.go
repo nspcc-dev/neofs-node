@@ -73,12 +73,11 @@ func BenchmarkPut(b *testing.B) {
 		db := newDB(b,
 			meta.WithMaxBatchDelay(time.Millisecond*10),
 			meta.WithMaxBatchSize(1))
-		index := new(atomic.Int64)
-		index.Store(-1)
 		objs := prepareObjects(b, b.N)
 		b.ReportAllocs()
-		for b.Loop() {
-			if err := metaPut(db, objs[index.Add(1)]); err != nil {
+		b.ResetTimer()
+		for i := range b.N {
+			if err := metaPut(db, objs[i]); err != nil {
 				b.Fatal(err)
 			}
 		}
