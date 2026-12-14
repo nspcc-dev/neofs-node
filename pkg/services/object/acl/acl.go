@@ -150,6 +150,11 @@ func (c *Checker) CheckEACL(ctx context.Context, msg any, cnr cid.ID, obj oid.ID
 			if errors.Is(err, apistatus.ErrEACLNotFound) {
 				return nil
 			}
+			if !errors.Is(err, apistatus.Error) {
+				var errInternal apistatus.ServerInternal
+				errInternal.SetMessage(fmt.Sprintf("get eACL: %s", err))
+				return errInternal
+			}
 			return err
 		}
 	} else {

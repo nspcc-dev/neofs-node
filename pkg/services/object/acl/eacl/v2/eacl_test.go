@@ -13,6 +13,7 @@ import (
 
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
 	"github.com/nspcc-dev/neofs-sdk-go/checksum"
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	cidtest "github.com/nspcc-dev/neofs-sdk-go/container/id/test"
 	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
@@ -394,10 +395,19 @@ func TestV2SplitMiddlePart(t *testing.T) {
 						require.Equal(t, []oid.Address{oid.NewAddress(cnr, firstID)}, hs.calls)
 					})
 					t.Run("first part unavailable", func(t *testing.T) {
-						hs := &testHeaderSource{err: errors.New("any error")}
+						for _, headErr := range []error{errors.New("any error"), apistatus.ErrBusy, apistatus.ErrNodeUnderMaintenance} {
+							hs := &testHeaderSource{err: headErr}
+							_, _, err := calculate(t, hs, part.obj, src.op, secretFilter, src.opts)
+							require.ErrorIs(t, err, apistatus.ErrServerInternal)
+							require.ErrorContains(t, err, headErr.Error())
+							require.NotErrorIs(t, err, eacl.ErrHeaderUnavailable)
+						}
+					})
+					t.Run("first part status", func(t *testing.T) {
+						hs := &testHeaderSource{err: apistatus.ErrObjectNotFound}
 						_, _, err := calculate(t, hs, part.obj, src.op, secretFilter, src.opts)
-						require.ErrorIs(t, err, hs.err)
-						require.NotErrorIs(t, err, eacl.ErrHeaderUnavailable)
+						require.ErrorIs(t, err, apistatus.ErrObjectNotFound)
+						require.NotErrorIs(t, err, apistatus.ErrServerInternal)
 					})
 					t.Run("first part without parent", func(t *testing.T) {
 						hs := &testHeaderSource{header: &middle}
@@ -456,10 +466,13 @@ func TestV2SplitMiddlePart(t *testing.T) {
 					require.Equal(t, eacl.ActionDeny, action)
 				})
 				t.Run("first part unavailable", func(t *testing.T) {
-					hs := &testHeaderSource{err: errors.New("any error")}
-					action, _, err := calculate(t, hs, part.obj, eacl.OperationPut, secretFilter, opts)
-					require.ErrorIs(t, err, hs.err)
-					require.Equal(t, eacl.ActionDeny, action)
+					for _, headErr := range []error{errors.New("any error"), apistatus.ErrBusy, apistatus.ErrNodeUnderMaintenance} {
+						hs := &testHeaderSource{err: headErr}
+						action, _, err := calculate(t, hs, part.obj, eacl.OperationPut, secretFilter, opts)
+						require.ErrorIs(t, err, apistatus.ErrServerInternal)
+						require.ErrorContains(t, err, headErr.Error())
+						require.Equal(t, eacl.ActionDeny, action)
+					}
 				})
 			})
 		}

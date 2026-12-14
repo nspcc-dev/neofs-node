@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	"github.com/nspcc-dev/neofs-sdk-go/eacl"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
@@ -316,6 +317,12 @@ func (h *cfg) isPut() bool {
 func (h *cfg) firstObjectParent(first oid.ID) (*object.Object, error) {
 	firstObject, err := h.headerSource.Head(h.ctx, oid.NewAddress(h.cnr, first))
 	if err != nil {
+		// Busy and maintenance of the remote node are transient, not a denial.
+		if !errors.Is(err, apistatus.Error) || errors.Is(err, apistatus.ErrBusy) || errors.Is(err, apistatus.ErrNodeUnderMaintenance) {
+			var errInternal apistatus.ServerInternal
+			errInternal.SetMessage(fmt.Sprintf("fetching first object header: %s", err))
+			return nil, errInternal
+		}
 		return nil, fmt.Errorf("fetching first object header: %w", err)
 	}
 	parent := firstObject.Parent()
@@ -326,7 +333,9 @@ func (h *cfg) firstObjectParent(first oid.ID) (*object.Object, error) {
 }
 
 // readSplitParent returns the parent of a split object referenced by its first
-// part. Unlike [eacl.ErrHeaderUnavailable], any returned error denies access.
+// part. Unlike [eacl.ErrHeaderUnavailable], any returned error fails the check:
+// [apistatus.ServerInternal] is returned to the client as is, other errors deny
+// access.
 func (h *headerSource) readSplitParent(first oid.ID) (*object.Object, error) {
 	if !h.splitParentLoaded {
 		h.splitParent, h.splitParentErr = h.cfg.firstObjectParent(first)
