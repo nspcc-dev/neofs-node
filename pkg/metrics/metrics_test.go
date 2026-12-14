@@ -9,6 +9,6 @@ import (
 
 func TestNewNodeMetrics(t *testing.T) {
 	require.NotPanics(t, func() {
-		_ = metrics.NewNodeMetrics("any_version")
+		_ = metrics.NewNodeMetrics("any_version", nil)
 	})
 }

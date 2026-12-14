@@ -467,7 +467,9 @@ func initCfg(appCfg *config.Config) *cfg {
 
 	c.ownerIDFromKey = user.NewFromECDSAPublicKey(key.PrivateKey.PublicKey)
 
-	c.metricsCollector = metrics.NewNodeMetrics(misc.Version)
+	c.metricsCollector = metrics.NewNodeMetrics(misc.Version, func() int32 {
+		return int32(c.networkState.controlNetmapStatus())
+	})
 	c.networkState.metrics = c.metricsCollector
 
 	c.veryLastClosers = make(map[string]func())

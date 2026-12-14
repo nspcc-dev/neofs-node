@@ -6,10 +6,12 @@ import (
 	"testing"
 
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
+	"github.com/nspcc-dev/neofs-node/pkg/metrics"
 	"github.com/nspcc-dev/neofs-node/pkg/morph/client"
 	netmapClient "github.com/nspcc-dev/neofs-node/pkg/morph/client/netmap"
 	"github.com/nspcc-dev/neofs-node/pkg/services/control"
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
@@ -162,4 +164,47 @@ func TestLocalNodeInfoState(t *testing.T) {
 			require.True(t, c.cfgNodeInfo.localInfo.IsOffline(), "stored info must stay as it is")
 		})
 	}
+}
+
+func TestNetmapStatusMetric(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	defaultReg := prometheus.DefaultRegisterer
+	prometheus.DefaultRegisterer = reg
+	t.Cleanup(func() { prometheus.DefaultRegisterer = defaultReg })
+
+	s := newNetworkState(zap.NewNop(), 0)
+	_ = metrics.NewNodeMetrics("any_version", func() int32 {
+		return int32(s.controlNetmapStatus())
+	})
+
+	get := func() float64 {
+		mfs, err := reg.Gather()
+		require.NoError(t, err)
+		for _, mf := range mfs {
+			if mf.GetName() == "neofs_node_state_netmap_status" {
+				require.Len(t, mf.GetMetric(), 1)
+				return mf.GetMetric()[0].GetGauge().GetValue()
+			}
+		}
+		require.FailNow(t, "netmap status metric is not registered")
+		return 0
+	}
+
+	require.EqualValues(t, control.NetmapStatus_STATUS_UNDEFINED, get())
+
+	var ni netmap.NodeInfo
+
+	ni.SetOnline()
+	s.setNodeInfo(&ni)
+	require.EqualValues(t, control.NetmapStatus_ONLINE, get())
+
+	ni.SetMaintenance()
+	s.setNodeInfo(&ni)
+	require.EqualValues(t, control.NetmapStatus_MAINTENANCE, get())
+
+	s.setNodeInfo(nil)
+	require.EqualValues(t, control.NetmapStatus_OFFLINE, get())
+
+	s.setControlNetmapStatus(control.NetmapStatus_MAINTENANCE)
+	require.EqualValues(t, control.NetmapStatus_MAINTENANCE, get())
 }
