@@ -21,6 +21,7 @@ Changelog for NeoFS Node
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)
 - Tombstone lifetime is now 1 week by default (#2248)
+- SN no longer verifies request signatures of payload chunks of objects that are PUT with their signature (#4440)
 
 ### Removed
 - SN's `object.delete.tombstone_lifetime` config value support (#4409)

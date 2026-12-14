@@ -385,6 +385,95 @@ func TestServer_Put(t *testing.T) {
 		require.EqualValues(t, protostatus.SignatureVerificationFail, resp.MetaHeader.Status.Code)
 	})
 
+	t.Run("chunk of signed object", func(t *testing.T) {
+		payload := []byte{1, 2, 3}
+		obj := object.New(cID, signer.UserID())
+		obj.SetPayload(payload)
+		obj.SetPayloadSize(uint64(len(payload)))
+		require.NoError(t, obj.SetVerificationFields(signer))
+		objMsg := obj.ProtoMessage()
+		v228 := version.New(2, 28).ProtoMessage()
+
+		// every chunk message below has an invalid request signature
+		for _, tc := range []struct {
+			name   string
+			pre229 bool
+			change func(initReq, chunkReq *protoobject.PutRequest)
+			errMsg string // empty if the object is stored
+		}{
+			{name: "stored"},
+			{name: "stored, pre-2.29 client", pre229: true},
+			{name: "payload differs from header checksum", change: func(_, chunkReq *protoobject.PutRequest) {
+				chunkReq.Body.GetPayloadChunk().Payload = []byte{1, 2, 4}
+			}, errMsg: "incorrect payload checksum"},
+			{name: "meta header", change: func(_, chunkReq *protoobject.PutRequest) {
+				chunkReq.MetaHeader = new(protosession.RequestMetaHeader)
+			}, errMsg: "meta header must be empty for chunk messages"},
+			{name: "outdated API version, pre-2.29 client", pre229: true, change: func(_, chunkReq *protoobject.PutRequest) {
+				chunkReq.MetaHeader.Version = version.New(2, 1).ProtoMessage()
+			}, errMsg: "outdated"},
+			{name: "repeated init is verified", change: func(initReq, chunkReq *protoobject.PutRequest) {
+				chunkReq.Body = initReq.Body
+			}, errMsg: "signature mismatch"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				storage.lastObj = nil
+
+				var initReq, chunkReq *protoobject.PutRequest
+				var err error
+				if tc.pre229 {
+					initReq = newInitReq(v228, 0, 2)
+					chunkReq = &protoobject.PutRequest{
+						//nolint:staticcheck // pre-2.29 chunk format
+						Body: &protoobject.PutRequest_Body{ObjectPart: &protoobject.PutRequest_Body_Chunk{Chunk: payload}},
+						MetaHeader: &protosession.RequestMetaHeader{
+							Version:        v228,
+							Ttl:            2,
+							ValidUntilTime: uint64(time.Now().Add(time.Hour).Unix()),
+						},
+					}
+				} else {
+					initReq = newInitReq(version.Current().ProtoMessage(), streamID, 2)
+					chunkReq = &protoobject.PutRequest{
+						Body: &protoobject.PutRequest_Body{ObjectPart: &protoobject.PutRequest_Body_PayloadChunk{
+							PayloadChunk: &protoobject.PutRequest_Body_ChunkData{StreamId: streamID, Payload: payload},
+						}},
+					}
+				}
+				initPart := initReq.Body.GetInit()
+				initPart.Header, initPart.ObjectId, initPart.Signature = objMsg.Header, objMsg.ObjectId, objMsg.Signature
+				if tc.pre229 {
+					initReq.VerifyHeader, err = neofscrypto.SignRequestWithBuffer(signer, initReq, nil)
+					require.NoError(t, err)
+					chunkReq.VerifyHeader, err = neofscrypto.SignRequestWithBuffer(signer, chunkReq, nil)
+					require.NoError(t, err)
+				} else {
+					initReq.VerifyHeader, err = neofscrypto.SignRequest(signer, initReq, magicNumber, protoobject.ObjectService_Put_FullMethodName, nil)
+					require.NoError(t, err)
+					chunkReq.VerifyHeader = signPutChunkV229(t, signer, chunkReq)
+				}
+				chunkReq.VerifyHeader.RequestSignature.Sign[0] ^= 0xff
+				if tc.change != nil {
+					tc.change(initReq, chunkReq)
+				}
+
+				stubStream := &stubPutServerStream{ctx: t.Context(), reqs: []*protoobject.PutRequest{initReq, chunkReq}}
+				require.NoError(t, srv.Put(stubStream))
+				require.NotNil(t, stubStream.resp)
+
+				if tc.errMsg != "" {
+					require.Contains(t, stubStream.resp.MetaHeader.GetStatus().GetMessage(), tc.errMsg)
+					require.Nil(t, storage.lastObj)
+					return
+				}
+
+				require.Nil(t, stubStream.resp.MetaHeader.GetStatus())
+				require.NotNil(t, storage.lastObj)
+				require.Equal(t, payload, storage.lastObj.Payload())
+			})
+		}
+	})
+
 	t.Run("2.29+ trusted peer unsigned chunk without meta header", func(t *testing.T) {
 		storage.lastObj = nil
 
