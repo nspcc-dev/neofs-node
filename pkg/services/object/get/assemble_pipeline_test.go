@@ -466,3 +466,46 @@ func assertNoForeignHeader(t *testing.T, w *SimpleObjectWriter) {
 			"foreign parent header leaked into the response")
 	}
 }
+
+func TestStreamChildrenPipelinedUsesChunkStreamWriter(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("V1 with nested virtual child skips bufferPool", func(t *testing.T) {
+		setPrefetchWindow(t, 3)
+		poolGets := countBufferPoolGets(t)
+
+		sc := buildSplitScene(t, 1, 4, time.Millisecond)
+		addNestedVirtualChild(t, sc, 1, 1)
+
+		w := &recordingChunkStreamWriter{}
+		require.NoError(t, getInto(ctx, sc.svc, sc.addr, w))
+		require.Equal(t, sc.payload, w.buf.Bytes())
+		require.Equal(t, 5, w.writeStreamCalls)
+		require.Zero(t, w.writeChunkCalls)
+		require.Zero(t, poolGets.Load())
+	})
+
+	t.Run("V2 streams children through ChunkStreamWriter", func(t *testing.T) {
+		setPrefetchWindow(t, 3)
+
+		sc := buildSplitScene(t, 2, 4, time.Millisecond)
+
+		w := &recordingChunkStreamWriter{}
+		require.NoError(t, getInto(ctx, sc.svc, sc.addr, w))
+		require.Equal(t, sc.payload, w.buf.Bytes())
+		require.Equal(t, 4, w.writeStreamCalls)
+		require.Zero(t, w.writeChunkCalls)
+	})
+
+	t.Run("non-streaming writer still uses bufferPool", func(t *testing.T) {
+		setPrefetchWindow(t, 3)
+		poolGets := countBufferPoolGets(t)
+
+		sc := buildSplitScene(t, 1, 4, time.Millisecond)
+
+		w, err := getFull(ctx, sc.svc, sc.addr)
+		require.NoError(t, err)
+		require.Equal(t, sc.payload, w.Object().Payload())
+		require.Positive(t, poolGets.Load())
+	})
+}

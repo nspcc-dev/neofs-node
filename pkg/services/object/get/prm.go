@@ -117,6 +117,14 @@ type HeaderValidator interface {
 	ValidateHeader(*object.Object) error
 }
 
+// ChunkStreamWriter is an optional interface for writing payload chunks
+// directly from a reader without an intermediate buffer.
+// Implementations return the number of bytes written and wrap stream write
+// failures with [ErrResponseStreamFailure].
+type ChunkStreamWriter interface {
+	WriteChunkStream(io.Reader) (uint64, error)
+}
+
 // SetObjectWriter sets target component to write the object.
 func (p *Prm) SetObjectWriter(w ObjectWriter) {
 	p.objWriter = w

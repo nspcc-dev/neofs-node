@@ -1234,6 +1234,7 @@ func (s *Service) copyECPartsRanges(ctx context.Context, dst ChunkWriter, localN
 		callTimeout = 30 * time.Second
 	}
 
+	_, _, streamWriter := asChunkStreamWriter(dst)
 	var buf []byte
 	var written uint64
 	for curIdx := firstIdx; curIdx <= lastIdx; curIdx++ {
@@ -1278,7 +1279,7 @@ func (s *Service) copyECPartsRanges(ctx context.Context, dst ChunkWriter, localN
 			}
 		}
 
-		if buf == nil {
+		if !streamWriter && buf == nil {
 			bufLen := calcECRangeBufferLen(fullPartLen, firstIdx, firstOff, lastIdx, lastTo)
 			buf = make([]byte, bufLen)
 		}

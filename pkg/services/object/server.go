@@ -222,13 +222,6 @@ func eACLErr(info aclsvc.RequestInfo, err error) error {
 }
 
 const (
-	maxRespMsgSize       = 4 << 20                            // default gRPC limit
-	maxRespDataChunkSize = maxRespMsgSize * 3 / 4             // 25% to meta, 75% to payload
-	addrMsgSize          = 72                                 // 32 bytes object ID, 32 bytes container ID, 8 bytes protobuf encoding
-	maxObjAddrRespAmount = maxRespDataChunkSize / addrMsgSize // each address is about 72 bytes
-)
-
-const (
 	verifyObjectFailMessage = "failed to verify object"
 )
 
@@ -1144,20 +1137,37 @@ func (s *getStream) WriteHeader(hdr *object.Object) error {
 }
 
 func (s *getStream) WriteChunk(chunk []byte) error {
-	for buf := bytes.NewBuffer(chunk); buf.Len() > 0; {
-		newResp := &protoobject.GetResponse{
-			Body: &protoobject.GetResponse_Body{
-				ObjectPart: &protoobject.GetResponse_Body_Chunk{
-					Chunk: buf.Next(maxRespDataChunkSize),
-				},
-			},
+	var sent int
+	defer func() {
+		if sent > 0 {
+			s.srv.metrics.AddGetPayload(sent)
 		}
-		if err := s.base.Send(newResp); err != nil {
+	}()
+
+	for len(chunk) > 0 {
+		respBuf, buf := getBufferForChunkGetResponse()
+		n := copy(buf, chunk)
+		if err := sendGetChunkBuffer(s.base, respBuf, shiftPayloadChunkInGetResponseBuffer, n); err != nil {
 			return err
 		}
+		sent += n
+		chunk = chunk[n:]
 	}
-	s.srv.metrics.AddGetPayload(len(chunk))
 	return nil
+}
+
+func (s *getStream) WriteChunkStream(r io.Reader) (uint64, error) {
+	res := copyChunkStream(s.base, r, shiftPayloadChunkInGetResponseBuffer)
+	if res.sent > 0 {
+		s.srv.metrics.AddGetPayload(int(res.sent))
+	}
+	if res.readErr != nil {
+		return res.sent, fmt.Errorf("read next payload chunk: %w", res.readErr)
+	}
+	if res.sendErr != nil {
+		return res.sent, fmt.Errorf("%w: %w", getsvc.ErrResponseStreamFailure, res.sendErr)
+	}
+	return res.sent, nil
 }
 
 func (s *Server) Get(req *protoobject.GetRequest, gStream protoobject.ObjectService_GetServer) error {
@@ -1614,40 +1624,69 @@ func (s *Server) GetRange(_ *protoobject.GetRangeRequest, _ protoobject.ObjectSe
 	return grpcstatus.Error(grpccodes.Unimplemented, "no longer supported, use Get with range options")
 }
 
-func (s *Server) copyRangeStream(gStream grpc.ServerStream, stream io.Reader, shiftFn func([]byte, int, int) iprotobuf.FieldBounds) error {
-	var sent int
+// readFullOrEOF fills buf across short reads while keeping io.ErrUnexpectedEOF distinct from io.EOF.
+func readFullOrEOF(r io.Reader, buf []byte) (int, error) {
+	var total int
+	for total < len(buf) {
+		n, err := r.Read(buf[total:])
+		total += n
+		if err != nil {
+			return total, err
+		}
+	}
+	return total, nil
+}
+
+func sendGetChunkBuffer(gStream grpc.ServerStream, respBuf *iprotobuf.MemBuffer, shiftFn func([]byte, int, int) iprotobuf.FieldBounds, ln int) error {
+	bodyf := shiftFn(respBuf.SliceBuffer, maxChunkOffsetInGetResponse, ln)
+	respBuf.SetBounds(bodyf.From, bodyf.To)
+	return gStream.SendMsg(respBuf)
+}
+
+type chunkStreamResult struct {
+	sent    uint64
+	readErr error
+	sendErr error
+}
+
+func copyChunkStream(gStream grpc.ServerStream, r io.Reader, shiftFn func([]byte, int, int) iprotobuf.FieldBounds) chunkStreamResult {
+	var sent uint64
 	for {
-		// chunk response buffers for GET completely suitable for RANGE
 		respBuf, buf := getBufferForChunkGetResponse()
 
-		n, err := io.ReadFull(stream, buf)
-		streamDone := errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+		n, err := readFullOrEOF(r, buf)
+		streamDone := errors.Is(err, io.EOF)
 		if err != nil && !streamDone {
 			respBuf.Free()
-			return copyReadError{
-				error:   fmt.Errorf("read payload stream: %w", err),
-				written: sent,
-			}
+			return chunkStreamResult{sent: sent, readErr: err}
 		}
 
 		if n == 0 {
 			respBuf.Free()
-			return nil
+			return chunkStreamResult{sent: sent}
 		}
 
-		bodyf := shiftFn(respBuf.SliceBuffer, maxChunkOffsetInGetResponse, n)
-
-		respBuf.SetBounds(bodyf.From, bodyf.To)
-		if err = gStream.SendMsg(respBuf); err != nil {
-			return err
+		if err = sendGetChunkBuffer(gStream, respBuf, shiftFn, n); err != nil {
+			return chunkStreamResult{sent: sent, sendErr: err}
 		}
 
-		sent += n
+		sent += uint64(n)
 
 		if streamDone {
-			return nil
+			return chunkStreamResult{sent: sent}
 		}
 	}
+}
+
+func (s *Server) copyRangeStream(gStream grpc.ServerStream, stream io.Reader, shiftFn func([]byte, int, int) iprotobuf.FieldBounds) error {
+	res := copyChunkStream(gStream, stream, shiftFn)
+	if res.readErr != nil {
+		return copyReadError{
+			error:   fmt.Errorf("read payload stream: %w", res.readErr),
+			written: int(res.sent),
+		}
+	}
+	return res.sendErr
 }
 
 func (s *Server) Search(_ *protoobject.SearchRequest, _ protoobject.ObjectService_SearchServer) error {

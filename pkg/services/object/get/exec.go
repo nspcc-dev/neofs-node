@@ -608,11 +608,59 @@ func copyObjectStream(w ObjectWriter, h object.Object, r io.Reader) error {
 
 // copyPayloadStream writes payload from stream to writer.
 func copyPayloadStream(w ChunkWriter, r io.Reader) error {
+	if sw, onWrite, ok := asChunkStreamWriter(w); ok {
+		_, err := writeChunkStream(sw, onWrite, r)
+		return err
+	}
+
 	buf := bufferPool.Get()
 	defer bufferPool.Put(buf)
 
 	_, err := copyPayloadStreamBuffer(w, r, *buf.(*[]byte))
 	return err
+}
+
+func asChunkStreamWriter(w ChunkWriter) (ChunkStreamWriter, func(), bool) {
+	var onWrite func()
+	for {
+		switch v := w.(type) {
+		case chunkWriteObserver:
+			onWrite = chainOnWrite(onWrite, v.onWrite)
+			w = v.ChunkWriter
+		case *directChildWriter:
+			if v == nil {
+				return nil, nil, false
+			}
+			w = v.ChunkWriter
+		default:
+			sw, ok := w.(ChunkStreamWriter)
+			if !ok {
+				return nil, nil, false
+			}
+			return sw, onWrite, true
+		}
+	}
+}
+
+func chainOnWrite(outer, inner func()) func() {
+	if inner == nil {
+		return outer
+	}
+	if outer == nil {
+		return inner
+	}
+	return func() {
+		inner()
+		outer()
+	}
+}
+
+func writeChunkStream(sw ChunkStreamWriter, onWrite func(), r io.Reader) (uint64, error) {
+	n, err := sw.WriteChunkStream(r)
+	if n > 0 && onWrite != nil {
+		onWrite()
+	}
+	return n, err
 }
 
 type chunkWriteObserver struct {
@@ -632,6 +680,10 @@ func (w chunkWriteObserver) WriteChunk(p []byte) error {
 
 // returns number of written bytes. Returns errResponseStreamFailure on w failure.
 func copyPayloadStreamBuffer(w ChunkWriter, r io.Reader, buf []byte) (uint64, error) {
+	if sw, onWrite, ok := asChunkStreamWriter(w); ok {
+		return writeChunkStream(sw, onWrite, r)
+	}
+
 	for done := uint64(0); ; {
 		n, err := r.Read(buf)
 		if n > 0 {
