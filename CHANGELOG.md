@@ -21,6 +21,7 @@ Changelog for NeoFS Node
 - Policer did not recreate a lost replica while a reserve node of the object was in maintenance and preceded a healthy one (#4412)
 - Object requests were answered 2048 access denied when the node could not read the eACL or a split object header it needs (#4318)
 - Object requests were answered 1028 bad request when the node could not read the container or the current epoch from FS chain (#4321)
+- EC part was accepted for a parent declaring payload size above the network's MaxObjectSize (#4327)
 
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)
