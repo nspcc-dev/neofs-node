@@ -45,8 +45,8 @@ credentials:
 For private installation, it is recommended to set all **fees** and **basic
 income rate** to 0.
 
-As for **epoch duration**, consider consensus node block generation frequency.
-With default 15 seconds per block, 240 blocks are going to be a 1-hour epoch.
+**Epoch duration** is set in seconds: 240 makes a 4-minute epoch, 3600 a 1-hour
+one.
 
 For **max object size**, 67108864 (64 MiB) or 134217728 (128 MiB) should provide
 good chunk distribution in most cases.
