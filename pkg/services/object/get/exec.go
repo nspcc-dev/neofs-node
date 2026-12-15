@@ -18,12 +18,6 @@ import (
 	"go.uber.org/zap"
 )
 
-const (
-	// streamChunkSize is the size of the chunk that is used to read/write
-	// object payload from/to the stream.
-	streamChunkSize = 256 * 1024 // 256 KiB
-)
-
 type statusError struct {
 	status int
 	err    error

@@ -1,10 +1,14 @@
 package getsvc
 
-import "sync"
+import (
+	"sync"
+
+	igrpc "github.com/nspcc-dev/neofs-node/internal/grpc"
+)
 
 var bufferPool = sync.Pool{
 	New: func() any {
-		b := make([]byte, streamChunkSize)
+		b := make([]byte, igrpc.DefaultChunkSize)
 		return &b
 	},
 }

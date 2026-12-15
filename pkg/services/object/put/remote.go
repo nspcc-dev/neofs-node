@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 
+	igrpc "github.com/nspcc-dev/neofs-node/internal/grpc"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/util"
 	"github.com/nspcc-dev/neofs-sdk-go/client"
@@ -36,8 +37,6 @@ type RemoteSender struct {
 
 	clientConstructor ClientConstructor
 }
-
-const maxReplicateV2PayloadChunkLen = 256 << 10
 
 func putObjectToNode(ctx context.Context, nodeInfo netmap.NodeInfo, obj *object.Object,
 	keyStorage *util.KeyStorage, clientConstructor ClientConstructor, commonPrm *util.CommonPrm) error {
@@ -260,7 +259,7 @@ func sendReplicationV2RequestToNode(ctx context.Context, conn clientcore.MultiAd
 			return fmt.Errorf("send initial request: %w", err)
 		}
 
-		for chunk := range slices.Chunk(payload, maxReplicateV2PayloadChunkLen) {
+		for chunk := range slices.Chunk(payload, igrpc.DefaultChunkSize) {
 			prefixLen := 1 + protowire.SizeVarint(uint64(len(chunk)))
 
 			prefixBufItem := defaultGRPCBufferPool.Get(prefixLen)

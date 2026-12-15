@@ -16,6 +16,7 @@ import (
 
 	"github.com/nspcc-dev/neo-go/pkg/core/transaction"
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
+	igrpc "github.com/nspcc-dev/neofs-node/internal/grpc"
 	iobject "github.com/nspcc-dev/neofs-node/internal/object"
 	islices "github.com/nspcc-dev/neofs-node/internal/slices"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
@@ -745,7 +746,7 @@ func (t *distributedTarget) sendObject(obj object.Object, encObj encodedObject, 
 		var conn clientcore.MultiAddressClient
 		conn, err = t.clientConstructor.Get(t.opCtx, node.info)
 		if err == nil {
-			if clientcore.CompareAPIVersion(conn, iobject.ReplicateV2FirstAPIVersion) >= 0 && obj.PayloadSize() > maxReplicateV2PayloadChunkLen {
+			if clientcore.CompareAPIVersion(conn, iobject.ReplicateV2FirstAPIVersion) >= 0 && obj.PayloadSize() > igrpc.DefaultChunkSize {
 				hdr := encObj.b[encObj.hdrOff:encObj.pldFldOff]
 				payload := encObj.b[encObj.pldOff:]
 				var mtx *sync.RWMutex

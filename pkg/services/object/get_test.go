@@ -13,6 +13,7 @@ import (
 	"time"
 
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
+	igrpc "github.com/nspcc-dev/neofs-node/internal/grpc"
 	"github.com/nspcc-dev/neofs-node/internal/testutil"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
 	. "github.com/nspcc-dev/neofs-node/pkg/services/object"
@@ -1168,15 +1169,14 @@ func assertGetStreamResponses(t *testing.T, obj object.Object, resps []*protoobj
 		return
 	}
 
-	const maxChunkLen = 254 << 10
 	for i := range chunks[:len(chunks)-1] {
 		if i == 0 {
-			require.EqualValues(t, maxChunkLen-1-protowire.SizeVarint(uint64(payloadLen)), len(chunks[i]))
+			require.EqualValues(t, igrpc.DefaultChunkSize-1-protowire.SizeVarint(uint64(payloadLen)), len(chunks[i]))
 		} else {
-			require.EqualValues(t, maxChunkLen, len(chunks[i]))
+			require.EqualValues(t, igrpc.DefaultChunkSize, len(chunks[i]))
 		}
 	}
-	require.LessOrEqual(t, len(chunks[len(chunks)-1]), maxChunkLen)
+	require.LessOrEqual(t, len(chunks[len(chunks)-1]), igrpc.DefaultChunkSize)
 
 	gotPayload := slices.Concat(chunks...)
 	// bytes.Equal checks len equality, but it's more convenient to distinguish this case
