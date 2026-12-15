@@ -2,14 +2,18 @@ package secretsharing
 
 import (
 	"context"
+	"crypto/hpke"
 	"errors"
 	"fmt"
 	"math/big"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cenkalti/backoff/v4"
 	"github.com/nspcc-dev/neo-go/pkg/core/block"
 	"github.com/nspcc-dev/neo-go/pkg/core/state"
+	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
 	"github.com/nspcc-dev/neo-go/pkg/neorpc"
 	"github.com/nspcc-dev/neo-go/pkg/rpcclient/actor"
 	"github.com/nspcc-dev/neo-go/pkg/rpcclient/invoker"
@@ -24,6 +28,7 @@ import (
 )
 
 const shareRequestedNotification event.Type = "ShareRequested"
+const phaseNotification event.Type = "DKGPhaseChanged"
 
 const responseWorkers = 8
 
@@ -31,82 +36,136 @@ const responseWorkers = 8
 type Chain interface {
 	actor.RPCActor
 	GetBlockHeader(uint32) (*block.Header, error)
+	GetCommittee() (keys.PublicKeys, error)
+	NotaryInvokeAsCommittee(util.Uint160, string, uint32, uint32, ...any) error
 }
 
-// Processor answers confirmed FS-chain requests using one private share.
+// Processor participates in DKG and answers confirmed share requests on the FS chain.
 type Processor struct {
-	log      *zap.Logger
-	pool     *ants.Pool
-	genesis  util.Uint256
-	hash     util.Uint160
-	issuer   sharing.ShareIssuer
-	client   Chain
-	reader   *contractrpc.ContractReader
-	contract *contractrpc.Contract
-	index    *big.Int
+	log         *zap.Logger
+	pool        *ants.Pool
+	genesis     util.Uint256
+	hash        util.Uint160
+	issuer      atomic.Pointer[sharing.ShareIssuer]
+	client      Chain
+	reader      *contractrpc.ContractReader
+	contract    *contractrpc.Contract
+	signer      util.Uint160
+	storageKey  hpke.PrivateKey
+	path        string
+	wake        chan struct{}
+	headerWake  chan struct{}
+	dkgHeader   atomic.Pointer[block.Header]
+	stopCtx     context.Context
+	cancel      context.CancelFunc
+	closeOnce   sync.Once
+	closed      chan struct{}
+	closeErr    error
+	wg          sync.WaitGroup
+	mu          sync.Mutex
+	attempt     attempt
+	startWindow uint32
+	startVUB    uint32
+	startExpiry uint64
 }
 
-// New creates a processor using the IR's existing FS-chain client. The signer
-// must be funded and registered at the private share's index.
-func New(client Chain, contractHash util.Uint160, issuer sharing.ShareIssuer, signer *wallet.Account, log *zap.Logger) (*Processor, error) {
+// New creates a secret sharing processor.
+func New(client Chain, contractHash util.Uint160, path string, signer *wallet.Account, log *zap.Logger) (*Processor, error) {
 	if signer == nil || !signer.CanSign() {
 		return nil, errors.New("missing share response signer")
 	}
-	if err := issuer.Validate(); err != nil {
-		return nil, err
+	if path == "" {
+		return nil, errors.New("missing participant path")
 	}
 	if contractHash == (util.Uint160{}) {
 		return nil, errors.New("secret sharing contract hash is required")
 	}
+	priv, err := signer.PrivateKey().ECDH()
+	if err != nil {
+		return nil, fmt.Errorf("convert participant key to ECDH: %w", err)
+	}
+	storageKey, err := hpke.NewDHKEMPrivateKey(priv)
+	if err != nil {
+		return nil, fmt.Errorf("create participant storage key: %w", err)
+	}
 	a, err := actor.NewSimple(client, signer)
 	if err != nil {
 		return nil, fmt.Errorf("create share responder signer: %w", err)
+	}
+	protocol := a.GetVersion().Protocol
+	if protocol.MillisecondsPerBlock <= 0 {
+		return nil, errors.New("invalid FS-chain block interval")
 	}
 	genesis, err := client.GetBlockHeader(0)
 	if err != nil {
 		return nil, fmt.Errorf("read FS-chain genesis: %w", err)
 	}
 	reader := contractrpc.NewReader(invoker.New(client, nil), contractHash)
-	index := big.NewInt(int64(issuer.Share.Index()))
-	commitment := issuer.Committee.Commitment()
-	member, err := reader.GetCommitteeMember(commitment[:], index)
-	if err != nil {
-		return nil, fmt.Errorf("read committee member at share index %d: %w", issuer.Share.Index(), err)
-	}
-	if signer.ScriptHash() != member {
-		return nil, fmt.Errorf("account %s is not the registered signer at share index %d (expected %s)", signer.ScriptHash(), issuer.Share.Index(), member)
-	}
 	pool, err := ants.NewPool(responseWorkers, ants.WithNonblocking(true))
 	if err != nil {
 		return nil, fmt.Errorf("create share response worker pool: %w", err)
 	}
+	stopCtx, cancel := context.WithCancel(context.Background())
 	return &Processor{
-		log: log, pool: pool, genesis: genesis.Hash(), hash: contractHash, issuer: issuer, client: client,
-		reader: reader, contract: contractrpc.New(a, contractHash), index: index,
+		log: log, pool: pool, genesis: genesis.Hash(), hash: contractHash, client: client,
+		startWindow: dkgStartWindow(protocol.MillisecondsPerBlock),
+		reader:      reader, contract: contractrpc.New(a, contractHash), signer: signer.ScriptHash(),
+		storageKey: storageKey, path: path, wake: make(chan struct{}, 1), headerWake: make(chan struct{}, 1),
+		stopCtx: stopCtx, cancel: cancel, closed: make(chan struct{}),
 	}, nil
 }
 
-// Close stops the processor and waits for its workers or context cancellation.
+// Close cancels DKG and response retries. If ctx expires, cleanup continues
+// until in-flight RPC calls finish and the private share can be cleared safely.
 func (r *Processor) Close(ctx context.Context) error {
-	return r.pool.ReleaseContext(ctx)
+	r.closeOnce.Do(func() {
+		r.cancel()
+		go func() {
+			defer close(r.closed)
+			// The caller's deadline bounds Close, not the lifetime of the keys.
+			r.closeErr = r.pool.ReleaseContext(context.WithoutCancel(ctx))
+			r.wg.Wait()
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if issuer := r.issuer.Swap(nil); issuer != nil {
+				issuer.Share.Clear()
+			}
+			r.attempt.reset(util.Uint256{})
+			r.storageKey = nil
+		}()
+	})
+	select {
+	case <-r.closed:
+		return r.closeErr
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
-// ListenerNotificationParsers returns the ShareRequested parser.
+// ListenerNotificationParsers returns request and DKG phase parsers.
 func (r *Processor) ListenerNotificationParsers() []event.NotificationParserInfo {
 	var p event.NotificationParserInfo
 	p.SetType(shareRequestedNotification)
 	p.SetScriptHash(r.hash)
 	p.SetParser(parseShareRequested)
-	return []event.NotificationParserInfo{p}
+	var phase event.NotificationParserInfo
+	phase.SetType(phaseNotification)
+	phase.SetScriptHash(r.hash)
+	phase.SetParser(parsePhase)
+	return []event.NotificationParserInfo{p, phase}
 }
 
-// ListenerNotificationHandlers returns the ShareRequested handler.
+// ListenerNotificationHandlers returns request and DKG phase handlers.
 func (r *Processor) ListenerNotificationHandlers() []event.NotificationHandlerInfo {
 	var h event.NotificationHandlerInfo
 	h.SetType(shareRequestedNotification)
 	h.SetScriptHash(r.hash)
 	h.SetHandler(r.handleShareRequested)
-	return []event.NotificationHandlerInfo{h}
+	var phase event.NotificationHandlerInfo
+	phase.SetType(phaseNotification)
+	phase.SetScriptHash(r.hash)
+	phase.SetHandler(func(event.Event) { r.scheduleDKG() })
+	return []event.NotificationHandlerInfo{h, phase}
 }
 
 // ListenerNotaryParsers returns no notary event parsers.
@@ -138,10 +197,10 @@ func parseShareRequested(n *state.ContainedNotificationEvent) (event.Event, erro
 func (r *Processor) handleShareRequested(ev event.Event) {
 	id := ev.(shareRequested).RequestID
 	if err := r.pool.Submit(func() {
-		err := retryResponse(func() error { return r.respond(id) }, backoff.NewExponentialBackOff(), func(err error, d time.Duration) {
+		err := retryResponse(r.stopCtx, func() error { return r.respond(id) }, backoff.NewExponentialBackOff(), func(err error, d time.Duration) {
 			r.log.Debug("retrying share response", zap.Stringer("request", id), zap.Error(err), zap.Duration("retry-after", d))
 		})
-		if err != nil {
+		if err != nil && r.stopCtx.Err() == nil {
 			r.log.Warn("failed to answer share request", zap.Stringer("request", id), zap.Error(err))
 		}
 	}); err != nil && !errors.Is(err, ants.ErrPoolClosed) {
@@ -149,15 +208,18 @@ func (r *Processor) handleShareRequested(ev event.Event) {
 	}
 }
 
-func retryResponse(respond backoff.Operation, b backoff.BackOff, notify backoff.Notify) error {
+func retryResponse(ctx context.Context, respond backoff.Operation, b backoff.BackOff, notify backoff.Notify) error {
 	return backoff.RetryNotify(func() error {
+		if err := ctx.Err(); err != nil {
+			return backoff.Permanent(err)
+		}
 		err := respond()
 		if err == nil || errors.Is(err, neorpc.ErrMempoolCapReached) ||
 			errors.Is(err, neorpc.GASLimitExceededException) || errors.Is(err, morphclient.ErrConnectionLost) {
 			return err
 		}
 		return backoff.Permanent(err)
-	}, backoff.WithMaxRetries(b, 2), notify)
+	}, backoff.WithContext(backoff.WithMaxRetries(b, 2), ctx), notify)
 }
 
 func chainTip(client Chain) (*block.Header, error) {
@@ -176,7 +238,19 @@ func chainTip(client Chain) (*block.Header, error) {
 }
 
 func (r *Processor) respond(id util.Uint256) error {
-	exists, err := r.reader.HasShare(id, r.index)
+	issuer := r.issuer.Load()
+	if issuer == nil {
+		// The first request can race the activation notification.
+		if err := r.syncDKG(); err != nil {
+			return err
+		}
+		issuer = r.issuer.Load()
+		if issuer == nil {
+			return nil
+		}
+	}
+	index := big.NewInt(int64(issuer.Share.Index()))
+	exists, err := r.reader.HasShare(id, index)
 	if err != nil || exists {
 		return err
 	}
@@ -197,14 +271,17 @@ func (r *Processor) respond(id util.Uint256) error {
 	if err != nil {
 		return err
 	}
-	if record.Committee != r.issuer.Committee.Commitment() {
+	if record.Committee != issuer.Committee.Commitment() {
 		return nil
 	}
-	sealed, err := r.issuer.EncryptResponse(r.genesis, r.hash, record, id, request)
+	sealed, err := issuer.EncryptResponse(r.genesis, r.hash, record, id, request)
 	if err != nil {
 		return err
 	}
-	if _, _, err := r.contract.SubmitShare(id, r.index, sealed); err != nil {
+	if err := r.stopCtx.Err(); err != nil {
+		return err
+	}
+	if _, _, err := r.contract.SubmitShare(id, index, sealed); err != nil {
 		return fmt.Errorf("submit encrypted share: %w", err)
 	}
 	return nil

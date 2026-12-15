@@ -114,7 +114,7 @@ type Experimental struct {
 
 // SecretSharing configures this IR's optional FS-chain share responder.
 type SecretSharing struct {
-	ParticipantFile string `mapstructure:"participant_file"`
+	Enabled bool `mapstructure:"enabled"`
 }
 
 // Metadata configures metadata chain.

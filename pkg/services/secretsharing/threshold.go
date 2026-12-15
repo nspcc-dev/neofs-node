@@ -1,6 +1,7 @@
 package secretsharing
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/drand/kyber/util/random"
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
+	"github.com/nspcc-dev/neo-go/pkg/smartcontract"
 	"github.com/nspcc-dev/neo-go/pkg/util"
 	contractrpc "github.com/nspcc-dev/neofs-contract/rpc/secretsharing"
 	"github.com/smartcontractkit/tdh2/go/tdh2/tdh2"
@@ -21,6 +23,29 @@ type Committee struct {
 	PublicKey []byte
 }
 
+// ReadActiveCommittee reads and validates the active committee descriptor.
+func ReadActiveCommittee(reader *contractrpc.ContractReader) (Committee, error) {
+	active, err := reader.GetActiveCommittee()
+	if err != nil {
+		return Committee{}, err
+	}
+	pin := sha256.Sum256(active.Descriptor)
+	if !bytes.Equal(active.Commitment, pin[:]) {
+		return Committee{}, errors.New("invalid active committee commitment")
+	}
+	var c Committee
+	if err := json.Unmarshal(active.Descriptor, &c); err != nil {
+		return Committee{}, fmt.Errorf("decode active committee: %w", err)
+	}
+	if c.Epoch != 1 || c.Commitment() != pin {
+		return Committee{}, errors.New("unexpected DKG descriptor")
+	}
+	if _, err := c.key(); err != nil {
+		return Committee{}, err
+	}
+	return c, nil
+}
+
 // Commitment pins the exact configuration to the record on chain.
 func (c Committee) Commitment() [32]byte {
 	encoded, _ := json.Marshal(c)
@@ -28,7 +53,7 @@ func (c Committee) Commitment() [32]byte {
 }
 
 func (c Committee) key() (*tdh2.PublicKey, error) {
-	if c.Epoch == 0 || c.Threshold < 2 || c.Threshold > c.Size || len(c.PublicKey) == 0 {
+	if c.Epoch == 0 || c.Size == 0 || int(c.Threshold) != smartcontract.GetDefaultHonestNodeCount(int(c.Size)) || len(c.PublicKey) == 0 {
 		return nil, errors.New("invalid committee")
 	}
 	var pk tdh2.PublicKey

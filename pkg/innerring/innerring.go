@@ -912,9 +912,8 @@ func New(ctx context.Context, log *zap.Logger, cfg *config.Config, errChan chan<
 		return nil, fmt.Errorf("timers init: %w", err)
 	}
 
-	participantFile := cfg.SecretSharing.ParticipantFile
 	server.runners = append(server.runners, func(chan<- error) error {
-		return serveSecretSharing(ctx, server, log, participantFile, singleAcc)
+		return serveSecretSharing(ctx, server, log, cfg, wallet.NewAccountFromPrivateKey(server.key))
 	})
 
 	return server, nil

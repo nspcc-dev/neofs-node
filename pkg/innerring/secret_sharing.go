@@ -2,83 +2,42 @@ package innerring
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
+	"time"
 
-	"github.com/nspcc-dev/neo-go/pkg/util"
 	"github.com/nspcc-dev/neo-go/pkg/wallet"
+	"github.com/nspcc-dev/neofs-contract/rpc/nns"
+	"github.com/nspcc-dev/neofs-node/pkg/innerring/config"
 	sharingprocessor "github.com/nspcc-dev/neofs-node/pkg/innerring/processors/secretsharing"
-	"github.com/nspcc-dev/neofs-node/pkg/services/secretsharing"
-	"github.com/smartcontractkit/tdh2/go/tdh2/tdh2"
 	"go.uber.org/zap"
 )
 
-func serveSecretSharing(ctx context.Context, server *Server, log *zap.Logger, participantFile string, signer *wallet.Account) error {
-	if participantFile == "" {
+func serveSecretSharing(ctx context.Context, server *Server, log *zap.Logger, cfg *config.Config, signer *wallet.Account) error {
+	if !cfg.SecretSharing.Enabled {
 		return nil
 	}
-
-	participant, err := readShareParticipant(participantFile)
-	if err != nil {
-		return fmt.Errorf("load secret sharing participant %q: %w", participantFile, err)
+	if signer == nil || !signer.CanSign() {
+		return errors.New("missing share response signer")
 	}
-	processor, err := sharingprocessor.New(server.fsChainClient, participant.contract, participant.ShareIssuer, signer, log)
+	hash, err := server.fsChainClient.NNSContractAddress(nns.NameSecretSharing)
 	if err != nil {
-		participant.Share.Clear()
-		return fmt.Errorf("start secret sharing processor: %w", err)
+		return fmt.Errorf("resolve secret sharing contract: %w", err)
+	}
+	participantFile := cfg.Node.PersistentState.Path + ".secret-sharing"
+	processor, err := sharingprocessor.New(server.fsChainClient, hash, participantFile, signer, log)
+	if err != nil {
+		return fmt.Errorf("create secret sharing processor: %w", err)
 	}
 	server.registerCloser(func() error {
-		// Workers must finish using the share before it can be cleared.
-		err := processor.Close(context.WithoutCancel(ctx))
-		participant.Share.Clear()
-		return err
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		return processor.Close(shutdownCtx)
 	})
-	log.Info("started secret sharing processor", zap.Int("share_index", participant.Share.Index()))
-	return bindFSChainProcessor(processor, server)
-}
-
-type shareParticipant struct {
-	contract util.Uint160
-	secretsharing.ShareIssuer
-}
-
-// readShareParticipant loads and validates the IR's private share and committee configuration.
-func readShareParticipant(path string) (shareParticipant, error) {
-	var cfg struct {
-		RPC struct {
-			Contract                   util.Uint160
-			Network, Genesis, Endpoint json.RawMessage // Accepted but unused.
-		}
-		Committee secretsharing.Committee
-		Share     []byte
+	if err := bindFSChainProcessor(processor, server); err != nil {
+		return err
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return shareParticipant{}, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return shareParticipant{}, err
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
-		return shareParticipant{}, errors.New("participant file must be private and regular")
-	}
-	d := json.NewDecoder(io.LimitReader(f, 32<<10))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&cfg); err != nil {
-		return shareParticipant{}, err
-	}
-	defer clear(cfg.Share)
-	share := new(tdh2.PrivateShare)
-	if err := share.Unmarshal(cfg.Share); err != nil {
-		return shareParticipant{}, err
-	}
-	return shareParticipant{
-		contract:    cfg.RPC.Contract,
-		ShareIssuer: secretsharing.ShareIssuer{Committee: cfg.Committee, Share: share},
-	}, nil
+	server.fsChainListener.RegisterHeaderHandler(processor.HandleHeader)
+	processor.Start(ctx)
+	return nil
 }

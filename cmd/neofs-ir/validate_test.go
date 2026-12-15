@@ -276,7 +276,7 @@ func TestCheckForUnknownFieldsExample(t *testing.T) {
 			},
 		},
 		SecretSharing: config.SecretSharing{
-			ParticipantFile: "/etc/neofs/secret-sharing.json",
+			Enabled: true,
 		},
 		Node: config.Node{
 			PersistentState: config.PersistentState{

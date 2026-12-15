@@ -300,8 +300,8 @@ func (c *Client) UpdateNotaryList(notaries keys.PublicKeys, txHash util.Uint256)
 		return fmt.Errorf("could not calculate nonce and `validUntilBlock` values: %w", err)
 	}
 
-	return c.notaryInvokeAsCommittee(
-		setDesignateMethod,
+	return c.NotaryInvokeAsCommittee(
+		c.GetDesignateHash(), setDesignateMethod,
 		nonce,
 		vub,
 		int64(noderoles.P2PNotary),
@@ -324,8 +324,8 @@ func (c *Client) UpdateNeoFSAlphabetList(alphas keys.PublicKeys, txHash util.Uin
 		return fmt.Errorf("could not calculate nonce and `validUntilBlock` values: %w", err)
 	}
 
-	return c.notaryInvokeAsCommittee(
-		setDesignateMethod,
+	return c.NotaryInvokeAsCommittee(
+		c.GetDesignateHash(), setDesignateMethod,
 		nonce,
 		vub,
 		int64(noderoles.NeoFSAlphabet),
@@ -543,9 +543,13 @@ func (c *Client) NotarySignAndInvokeTX(mainTx *transaction.Transaction, await bo
 	return nil
 }
 
-func (c *Client) notaryInvokeAsCommittee(method string, nonce, vub uint32, args ...any) error {
-	designate := c.GetDesignateHash()
-	_, err := c.notaryInvoke(true, true, designate, false, nonce, &vub, method, args...)
+// NotaryInvokeAsCommittee submits the local signature for a committee call.
+// All participating members must use identical arguments, nonce and validity bound.
+func (c *Client) NotaryInvokeAsCommittee(contract util.Uint160, method string, nonce, vub uint32, args ...any) error {
+	if c.notary == nil {
+		return errors.New(notaryNotEnabledPanicMsg)
+	}
+	_, err := c.notaryInvoke(true, true, contract, false, nonce, &vub, method, args...)
 	return err
 }
 
