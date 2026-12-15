@@ -571,6 +571,90 @@ func TestServer_Get_Remote(t *testing.T) {
 		})
 	})
 
+	t.Run("REP split object, node under maintenance", func(t *testing.T) {
+		const childLen = 1 << 10
+		parent := object.New(cnr, signer.ID)
+		parent.SetPayloadSize(3 * childLen)
+		parent.SetPayload(testutil.RandByteSlice(3 * childLen))
+		require.NoError(t, parent.SetVerificationFields(signer))
+
+		// three children with payload and an empty one
+		children := make([]*object.Object, 4)
+		measured := make([]object.MeasuredObject, len(children))
+		for i, rem := 0, parent.Payload(); i < len(children); i++ {
+			pld := rem[:min(childLen, len(rem))]
+			rem = rem[len(pld):]
+			children[i] = object.New(cnr, signer.ID)
+			children[i].SetPayloadSize(uint64(len(pld)))
+			children[i].SetPayload(pld)
+			children[i].SetParentID(parent.GetID())
+			if i > 0 {
+				children[i].SetFirstID(children[0].GetID())
+				children[i].SetPreviousID(children[i-1].GetID())
+			}
+			if i == len(children)-1 {
+				children[i].SetParent(parent.CutPayload())
+			}
+			require.NoError(t, children[i].SetVerificationFields(signer))
+			measured[i].SetObjectID(children[i].GetID())
+			measured[i].SetObjectSize(uint32(len(pld)))
+		}
+
+		var link object.Link
+		link.SetObjects(measured)
+		linkObj := object.New(cnr, signer.ID)
+		linkObj.WriteLink(link)
+		linkObj.SetPayloadSize(uint64(len(linkObj.Payload())))
+		linkObj.SetFirstID(children[0].GetID())
+		linkObj.SetParent(parent.CutPayload())
+		require.NoError(t, linkObj.SetVerificationFields(signer))
+
+		nodes := testutil.Nodes(3)
+
+		newSrv := func(nodeIdx int, fsChain FSChain, conns *mockConnections, objs ...*object.Object) *Server {
+			storage := newSimpleStorage(t, fsChain)
+			for i := range objs {
+				require.NoError(t, storage.Put(context.Background(), objs[i], nil))
+			}
+
+			handler := getsvc.New(&mockHandlerFSChain{
+				repRules:  []uint{uint(len(nodes))},
+				nodeLists: [][]netmap.NodeInfo{nodes},
+				localPub:  nodes[nodeIdx].PublicKey(),
+			},
+				getsvc.WithLocalStorageEngine(storage),
+				getsvc.WithClientConstructor(conns),
+				getsvc.WithKeyStorage(keyStorage),
+				getsvc.WithMaxObjectSizeSource(mockedMaxObjectSize{}),
+			)
+
+			return New(getOnlyHandler{svc: handler}, fsChain, nil, nil, signer.ECDSAPrivateKey, &mtrc, aclChecker, reqInfoExt, nil, fixedFutureTimeProvider{}, zap.NewNop())
+		}
+
+		// the 1st node has the link only, the 2nd one is under maintenance, the 3rd
+		// one has the children
+		conns := newMockConnections()
+		conns.setConn(nodes[1], sdkConn{c: newSDKClient(t, newSrv(1, maintenanceFSChain{}, newMockConnections()))})
+		conns.setConn(nodes[2], sdkConn{c: newSDKClient(t, newSrv(2, fsChain, newMockConnections(), children...))})
+		srv := newSrv(0, fsChain, conns, linkObj)
+
+		for _, payloadOnly := range []bool{false, true} {
+			t.Run("payload only="+strconv.FormatBool(payloadOnly), func(t *testing.T) {
+				req := newUnsignedLocalGetRequest(version.Current(), parent.Address())
+				req.MetaHeader.Ttl = 2
+				req.Body.PayloadOnly = payloadOnly
+				signGetRequest(t, req, signer)
+
+				var payload []byte
+				for _, resp := range collectGetResponses(t, srv, req) {
+					require.Zero(t, resp.GetMetaHeader().GetStatus().GetCode(), resp.GetMetaHeader().GetStatus().GetMessage())
+					payload = append(payload, resp.GetBody().GetChunk()...)
+				}
+				require.Equal(t, parent.Payload(), payload)
+			})
+		}
+	})
+
 	newECServer := func(t *testing.T, dataParts, parityParts uint8, keyPrefix string, basePort int) (*Server, []netmap.NodeInfo, *mockConnections) {
 		t.Helper()
 
@@ -1063,6 +1147,16 @@ func newSDKClient(t testing.TB, srv *Server) *sdkclient.Client {
 	require.NoError(t, err)
 
 	return c
+}
+
+// sdkConn serves requests which the node makes through the API client.
+type sdkConn struct {
+	unimplementedConn
+	c *sdkclient.Client
+}
+
+func (x sdkConn) ObjectGetInit(ctx context.Context, cnr cid.ID, id oid.ID, signer user.Signer, prm sdkclient.PrmObjectGet) (object.Object, *sdkclient.PayloadReader, error) {
+	return x.c.ObjectGetInit(ctx, cnr, id, signer, prm)
 }
 
 func assertSDKGetEmptyOK(t testing.TB, c *sdkclient.Client, obj object.Object, signer user.Signer, payloadOnly bool) {

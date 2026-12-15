@@ -241,7 +241,8 @@ func (c *clientWrapper) get(exec *execCtx, key *ecdsa.PrivateKey) (*object.Objec
 	id := addr.Object()
 
 	opts := objectGetOptions(exec)
-	if exec.payloadOnly && !exec.hasPayloadRange() && !exec.recheckEACL {
+	payloadOnly := exec.payloadOnly && !exec.hasPayloadRange() && !exec.recheckEACL
+	if payloadOnly {
 		opts.MarkPayloadOnly()
 	}
 
@@ -249,6 +250,23 @@ func (c *clientWrapper) get(exec *execCtx, key *ecdsa.PrivateKey) (*object.Objec
 	if err != nil {
 		return nil, nil, fmt.Errorf("init object reader: %w", err)
 	}
+
+	if payloadOnly && exec.collectOnly {
+		// The stream is kept for later reading. Without the header, the first
+		// response is not read when the stream is opened, so a failure of the
+		// node shows on the first read only: read the first byte to get it.
+		b := []byte{0}
+		if _, err = io.ReadFull(rdr, b); err != nil {
+			_ = rdr.Close()
+			if errors.Is(err, io.EOF) { // no payload
+				return &hdr, io.NopCloser(bytes.NewReader(nil)), nil
+			}
+			return nil, nil, fmt.Errorf("read payload: %w", err)
+		}
+
+		return &hdr, &peekedReadCloser{ReadCloser: rdr, peeked: b}, nil
+	}
+
 	return &hdr, rdr, nil
 }
 
@@ -317,6 +335,25 @@ func (w *directChildWriter) ValidateHeader(obj *object.Object) error {
 	return nil
 }
 
+// peekedReadCloser is a payload stream whose first byte has been read ahead to
+// get the status of the response. Read returns this byte together with the
+// ones that follow it, so that it does not make a chunk of its own.
+type peekedReadCloser struct {
+	io.ReadCloser
+	peeked []byte // read ahead and not returned yet
+}
+
+func (x *peekedReadCloser) Read(p []byte) (int, error) {
+	n := copy(p, x.peeked)
+	x.peeked = x.peeked[n:]
+	if n == len(p) {
+		return n, nil
+	}
+
+	m, err := x.ReadCloser.Read(p[n:])
+	return n + m, err
+}
+
 func (c *clientCacheWrapper) InitGetObjectStream(ctx context.Context, node netmap.NodeInfo, pk ecdsa.PrivateKey,
 	cnr cid.ID, id oid.ID, local, verifyID bool, rng *object.Range, ecPartID iec.PartInfo) (object.Object, io.ReadCloser, error) {
 	if ecPartID.RuleIndex > math.MaxUint32 {
@@ -358,13 +395,7 @@ func (c *clientCacheWrapper) InitGetObjectStream(ctx context.Context, node netma
 			return object.Object{}, nil, err
 		}
 
-		return object.Object{}, struct {
-			io.Reader
-			io.Closer
-		}{
-			Reader: io.MultiReader(bytes.NewReader(b), rc),
-			Closer: rc,
-		}, nil
+		return object.Object{}, &peekedReadCloser{ReadCloser: rc, peeked: b}, nil
 	}
 
 	return hdr, rc, nil
