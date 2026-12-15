@@ -1,7 +1,6 @@
 package getsvc
 
 import (
-	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"errors"
@@ -317,6 +316,25 @@ func (w *directChildWriter) ValidateHeader(obj *object.Object) error {
 	return nil
 }
 
+// peekedReadCloser is a payload stream whose first byte has been read ahead to
+// get the status of the response. Read returns this byte together with the
+// ones that follow it, so that it does not make a chunk of its own.
+type peekedReadCloser struct {
+	io.ReadCloser
+	peeked []byte // read ahead and not returned yet
+}
+
+func (x *peekedReadCloser) Read(p []byte) (int, error) {
+	n := copy(p, x.peeked)
+	x.peeked = x.peeked[n:]
+	if n == len(p) {
+		return n, nil
+	}
+
+	m, err := x.ReadCloser.Read(p[n:])
+	return n + m, err
+}
+
 func (c *clientCacheWrapper) InitGetObjectStream(ctx context.Context, node netmap.NodeInfo, pk ecdsa.PrivateKey,
 	cnr cid.ID, id oid.ID, local, verifyID bool, rng *object.Range, ecPartID iec.PartInfo) (object.Object, io.ReadCloser, error) {
 	if ecPartID.RuleIndex > math.MaxUint32 {
@@ -358,13 +376,7 @@ func (c *clientCacheWrapper) InitGetObjectStream(ctx context.Context, node netma
 			return object.Object{}, nil, err
 		}
 
-		return object.Object{}, struct {
-			io.Reader
-			io.Closer
-		}{
-			Reader: io.MultiReader(bytes.NewReader(b), rc),
-			Closer: rc,
-		}, nil
+		return object.Object{}, &peekedReadCloser{ReadCloser: rc, peeked: b}, nil
 	}
 
 	return hdr, rc, nil
