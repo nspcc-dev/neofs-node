@@ -1,6 +1,7 @@
 package getsvc
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"errors"
@@ -240,7 +241,8 @@ func (c *clientWrapper) get(exec *execCtx, key *ecdsa.PrivateKey) (*object.Objec
 	id := addr.Object()
 
 	opts := objectGetOptions(exec)
-	if exec.payloadOnly && !exec.hasPayloadRange() && !exec.recheckEACL {
+	payloadOnly := exec.payloadOnly && !exec.hasPayloadRange() && !exec.recheckEACL
+	if payloadOnly {
 		opts.MarkPayloadOnly()
 	}
 
@@ -248,6 +250,23 @@ func (c *clientWrapper) get(exec *execCtx, key *ecdsa.PrivateKey) (*object.Objec
 	if err != nil {
 		return nil, nil, fmt.Errorf("init object reader: %w", err)
 	}
+
+	if payloadOnly && exec.collectOnly {
+		// The stream is kept for later reading. Without the header, the first
+		// response is not read when the stream is opened, so a failure of the
+		// node shows on the first read only: read the first byte to get it.
+		b := []byte{0}
+		if _, err = io.ReadFull(rdr, b); err != nil {
+			_ = rdr.Close()
+			if errors.Is(err, io.EOF) { // no payload
+				return &hdr, io.NopCloser(bytes.NewReader(nil)), nil
+			}
+			return nil, nil, fmt.Errorf("read payload: %w", err)
+		}
+
+		return &hdr, &peekedReadCloser{ReadCloser: rdr, peeked: b}, nil
+	}
+
 	return &hdr, rdr, nil
 }
 

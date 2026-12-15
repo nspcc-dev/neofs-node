@@ -23,6 +23,7 @@ Changelog for NeoFS Node
 - Object requests were answered 1028 bad request when the node could not read the container or the current epoch from FS chain (#4321)
 - EC part was accepted for a parent declaring payload size above the network's MaxObjectSize (#4327)
 - SN that registered as online while in maintenance (set offline and then online again, or reloaded with changed attributes) was online in the network map but refused object requests with "node is under maintenance" (#4433)
+- Payload-only GET of a split object failed with "node is under maintenance" or "object not found" although another container node had the requested part (#4412)
 
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)

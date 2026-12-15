@@ -13,6 +13,7 @@ import (
 	"github.com/nspcc-dev/neofs-node/internal/testutil"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
 	sdkclient "github.com/nspcc-dev/neofs-sdk-go/client"
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	cidtest "github.com/nspcc-dev/neofs-sdk-go/container/id/test"
 	neofscryptotest "github.com/nspcc-dev/neofs-sdk-go/crypto/test"
@@ -22,6 +23,8 @@ import (
 	oidtest "github.com/nspcc-dev/neofs-sdk-go/object/id/test"
 	protonetmap "github.com/nspcc-dev/neofs-sdk-go/proto/netmap"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
+	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
+	protostatus "github.com/nspcc-dev/neofs-sdk-go/proto/status"
 	"github.com/nspcc-dev/neofs-sdk-go/user"
 	"github.com/nspcc-dev/neofs-sdk-go/version"
 	"github.com/stretchr/testify/require"
@@ -131,6 +134,105 @@ func TestClientCacheWrapper_InitGetObjectStream(t *testing.T) {
 	require.NoError(t, copyPayloadStream(&rec, rc))
 	require.Equal(t, []int{len(payload)}, rec.lens)
 	require.NoError(t, rc.Close())
+}
+
+func TestClientWrapper_GetPayloadOnly(t *testing.T) {
+	key := neofscryptotest.ECDSAPrivateKey()
+	payload := testutil.RandByteSlice(1 << 10)
+
+	statusResp := func(code uint32) *protoobject.GetResponse {
+		return &protoobject.GetResponse{
+			MetaHeader: &protosession.ResponseMetaHeader{
+				Status: &protostatus.Status{Code: code},
+			},
+		}
+	}
+	chunkResps := []*protoobject.GetResponse{
+		{Body: &protoobject.GetResponse_Body{ObjectPart: &protoobject.GetResponse_Body_Chunk{Chunk: payload[:100]}}},
+		{Body: &protoobject.GetResponse_Body{ObjectPart: &protoobject.GetResponse_Body_Chunk{Chunk: payload[100:]}}},
+	}
+
+	newExec := func(collectOnly bool) *execCtx {
+		exec := &execCtx{
+			ctx:         t.Context(),
+			payloadOnly: true,
+			collectOnly: collectOnly,
+		}
+		exec.prm.addr = oidtest.Address()
+		return exec
+	}
+
+	for _, tc := range []struct {
+		name string
+		code uint32
+		err  error
+	}{
+		{name: "node under maintenance", code: protostatus.NodeUnderMaintenance, err: apistatus.ErrNodeUnderMaintenance},
+		{name: "object not found", code: protostatus.ObjectNotFound, err: apistatus.ErrObjectNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newTestGetConn(t, statusResp(tc.code))
+
+			// the stream is read later: the status must be known already
+			_, _, err := c.get(newExec(true), &key)
+			require.ErrorIs(t, err, tc.err)
+
+			// the stream is read right away: the status comes with the first read
+			_, rdr, err := c.get(newExec(false), &key)
+			require.NoError(t, err)
+			_, err = io.ReadAll(rdr)
+			require.ErrorIs(t, err, tc.err)
+			_ = rdr.Close()
+		})
+	}
+
+	t.Run("split info", func(t *testing.T) {
+		var si object.SplitInfo
+		si.SetLastPart(oidtest.ID())
+		c := newTestGetConn(t, &protoobject.GetResponse{
+			Body: &protoobject.GetResponse_Body{ObjectPart: &protoobject.GetResponse_Body_SplitInfo{SplitInfo: si.ProtoMessage()}},
+		})
+
+		_, _, err := c.get(newExec(true), &key)
+		var errSplitInfo *object.SplitInfoError
+		require.ErrorAs(t, err, &errSplitInfo)
+		require.Equal(t, si.GetLastPart(), errSplitInfo.SplitInfo().GetLastPart())
+	})
+
+	for _, tc := range []struct {
+		name  string
+		resps []*protoobject.GetResponse
+		exp   []byte
+	}{
+		{name: "payload", resps: chunkResps, exp: payload},
+		{name: "empty payload", exp: []byte{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newTestGetConn(t, tc.resps...)
+
+			for _, collectOnly := range []bool{true, false} {
+				_, rdr, err := c.get(newExec(collectOnly), &key)
+				require.NoError(t, err)
+				got, err := io.ReadAll(rdr)
+				require.NoError(t, err)
+				require.Equal(t, tc.exp, got)
+				require.NoError(t, rdr.Close())
+			}
+		})
+	}
+
+	t.Run("chunks", func(t *testing.T) {
+		c := newTestGetConn(t, chunkResps...)
+
+		_, rdr, err := c.get(newExec(true), &key)
+		require.NoError(t, err)
+
+		// the byte read ahead does not make a chunk of its own
+		var rec chunkLenRecorder
+		require.NoError(t, copyPayloadStream(&rec, rdr))
+		require.Equal(t, []int{len(payload)}, rec.lens)
+		require.NoError(t, rdr.Close())
+	})
 }
 
 func TestPeekedReadCloser(t *testing.T) {
