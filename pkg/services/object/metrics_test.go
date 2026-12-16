@@ -7,17 +7,21 @@ import (
 	"testing"
 	"time"
 
+	objectcore "github.com/nspcc-dev/neofs-node/pkg/core/object"
 	. "github.com/nspcc-dev/neofs-node/pkg/services/object"
 	v2 "github.com/nspcc-dev/neofs-node/pkg/services/object/acl/v2"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/common"
 	deletesvc "github.com/nspcc-dev/neofs-node/pkg/services/object/delete"
 	getsvc "github.com/nspcc-dev/neofs-node/pkg/services/object/get"
 	putsvc "github.com/nspcc-dev/neofs-node/pkg/services/object/put"
+	"github.com/nspcc-dev/neofs-sdk-go/client"
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/container/acl"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	cidtest "github.com/nspcc-dev/neofs-sdk-go/container/id/test"
 	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
+	"github.com/nspcc-dev/neofs-sdk-go/netmap"
+	netmaptest "github.com/nspcc-dev/neofs-sdk-go/netmap/test"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
 	oidtest "github.com/nspcc-dev/neofs-sdk-go/object/id/test"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
@@ -30,6 +34,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/mem"
+	"google.golang.org/protobuf/proto"
 )
 
 type opExecResult struct {
@@ -60,6 +66,15 @@ func (x fixedResultHandlers) Put(ctx context.Context) (*putsvc.Streamer, error) 
 	return x.putSvc.Put(ctx)
 }
 
+type fixedResultSearchStorage struct {
+	nopStorage
+	err error
+}
+
+func (x fixedResultSearchStorage) SearchObjects(context.Context, cid.ID, []objectcore.SearchFilter, []string, *objectcore.SearchCursor, uint16) ([]client.SearchResultItem, []byte, error) {
+	return nil, nil, x.err
+}
+
 type basicACLDenier struct{ nopACLChecker }
 
 func (basicACLDenier) CheckBasicACL(v2.RequestInfo) bool { return false }
@@ -79,6 +94,9 @@ func (x failingReqInfoExtractor) HeadRequestToInfo(context.Context, *protoobject
 	return v2.RequestInfo{}, x.err
 }
 func (x failingReqInfoExtractor) GetRequestToInfo(context.Context, *protoobject.GetRequest, cid.ID, common.RequestTokens) (v2.RequestInfo, error) {
+	return v2.RequestInfo{}, x.err
+}
+func (x failingReqInfoExtractor) SearchV2RequestToInfo(context.Context, *protoobject.SearchV2Request, cid.ID, common.RequestTokens) (v2.RequestInfo, error) {
 	return v2.RequestInfo{}, x.err
 }
 
@@ -154,6 +172,17 @@ func TestServer_OpExecResult(t *testing.T) {
 		chunkReq.VerifyHeader = signPutChunkV229(t, signer, chunkReq)
 		return []*protoobject.PutRequest{initReq, chunkReq}
 	}
+	newSearchRequest := func(t *testing.T, ttl uint32) *protoobject.SearchV2Request {
+		req := &protoobject.SearchV2Request{
+			Body:       &protoobject.SearchV2Request_Body{ContainerId: cnr.ProtoMessage(), Version: 1, Count: 1},
+			MetaHeader: newMetaHeader(ttl),
+		}
+		var err error
+		req.VerifyHeader, err = neofscrypto.SignRequest(signer, req, magicNumber, protoobject.ObjectService_SearchV2_FullMethodName, nil)
+		require.NoError(t, err)
+		return req
+	}
+
 	// Each function sends a request that is served, or the same with a broken
 	// signature, and returns the status of the response.
 	ops := []struct {
@@ -212,14 +241,25 @@ func TestServer_OpExecResult(t *testing.T) {
 			require.Len(t, stream.resps, 1)
 			return stream.resps[0].GetMetaHeader().GetStatus()
 		}},
+		{name: "SEARCH", method: stat.MethodObjectSearchV2, call: func(t *testing.T, srv *Server, corruptSig bool) *protostatus.Status {
+			req := newSearchRequest(t, 1)
+			if corruptSig {
+				corruptSignature(req.VerifyHeader)
+			}
+
+			resp, ok := srv.SearchV2Buffered(t.Context(), req).(*protoobject.SearchV2Response)
+			require.True(t, ok)
+			return resp.GetMetaHeader().GetStatus()
+		}},
 	}
 
 	type config struct {
-		fsChain    FSChain
-		aclChecker v2.ACLChecker
-		reqInfoExt ACLInfoExtractor
-		opErr      error // result of the operation itself
-		corruptSig bool
+		fsChain     FSChain
+		aclChecker  v2.ACLChecker
+		reqInfoExt  ACLInfoExtractor
+		nodeClients ClientConstructor
+		opErr       error // result of the operation itself
+		corruptSig  bool
 	}
 	newServer := func(change func(*config)) (*Server, *execResultRecorder, config) {
 		cfg := config{
@@ -233,8 +273,9 @@ func TestServer_OpExecResult(t *testing.T) {
 
 		putSvc := newTestPutService(&signer.ECDSAPrivateKey, &mockedObjectStorage{err: cfg.opErr})
 		mtrc := new(execResultRecorder)
-		srv := New(fixedResultHandlers{putSvc: putSvc, err: cfg.opErr}, cfg.fsChain, nil, nil,
-			signer.ECDSAPrivateKey, mtrc, cfg.aclChecker, cfg.reqInfoExt, nil, fixedFutureTimeProvider{}, zap.NewNop())
+		srv := New(fixedResultHandlers{putSvc: putSvc, err: cfg.opErr}, cfg.fsChain,
+			fixedResultSearchStorage{err: cfg.opErr}, nil, signer.ECDSAPrivateKey, mtrc,
+			cfg.aclChecker, cfg.reqInfoExt, cfg.nodeClients, fixedFutureTimeProvider{}, zap.NewNop())
 		return srv, mtrc, cfg
 	}
 
@@ -265,7 +306,7 @@ func TestServer_OpExecResult(t *testing.T) {
 		}},
 		{name: "incomplete result", code: protostatus.IncompleteSuccess, change: func(c *config) {
 			c.opErr = apistatus.ErrIncomplete
-		}, ops: []stat.Method{stat.MethodObjectPut, stat.MethodObjectDelete}},
+		}, ops: []stat.Method{stat.MethodObjectPut, stat.MethodObjectDelete, stat.MethodObjectSearchV2}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, op := range ops {
@@ -345,5 +386,52 @@ func TestServer_OpExecResult(t *testing.T) {
 			require.NotEmpty(t, stream.resp.GetBody().GetObjectId().GetValue())
 			require.Equal(t, []opExecResult{{op: stat.MethodObjectPut, success: false}}, mtrc.results)
 		})
+	})
+
+	t.Run("SEARCH through a node outside the container", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			resp *protoobject.SearchV2Response // of the container node
+			// whether the response is passed on, as an encoded message
+			forwarded bool
+		}{
+			{name: "container node responds", forwarded: true, resp: &protoobject.SearchV2Response{
+				Body: &protoobject.SearchV2Response_Body{
+					Result: []*protoobject.SearchV2Response_OIDWithMeta{{Id: oidtest.ID().ProtoMessage()}},
+				},
+			}},
+			{name: "container node under maintenance", resp: &protoobject.SearchV2Response{
+				MetaHeader: &protosession.ResponseMetaHeader{
+					Status: &protostatus.Status{Code: protostatus.NodeUnderMaintenance},
+				},
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				nodes := []netmap.NodeInfo{netmaptest.NodeInfo()}
+				conns := newMockConnections()
+				conns.setConn(nodes[0], newFixedSearchResponseConn(t, tc.resp))
+				srv, mtrc, _ := newServer(func(c *config) {
+					c.fsChain = &testFSChain{containerNodes: [][]netmap.NodeInfo{nodes}}
+					c.nodeClients = conns
+				})
+
+				resp := srv.SearchV2Buffered(t.Context(), newSearchRequest(t, 2))
+				if tc.forwarded {
+					respBuf, ok := resp.(mem.BufferSlice)
+					require.True(t, ok)
+					defer respBuf.Free()
+
+					var gotResp protoobject.SearchV2Response
+					require.NoError(t, proto.Unmarshal(respBuf.Materialize(), &gotResp))
+					require.True(t, proto.Equal(tc.resp, &gotResp))
+				} else {
+					// no container node is left to ask
+					respMsg, ok := resp.(*protoobject.SearchV2Response)
+					require.True(t, ok)
+					require.EqualValues(t, protostatus.IncompleteSuccess, respMsg.GetMetaHeader().GetStatus().GetCode())
+				}
+				require.Equal(t, []opExecResult{{op: stat.MethodObjectSearchV2, success: tc.forwarded}}, mtrc.results)
+			})
+		}
 	})
 }

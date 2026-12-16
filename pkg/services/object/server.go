@@ -2063,7 +2063,7 @@ func (s *Server) SearchV2Buffered(ctx context.Context, req *protoobject.SearchV2
 		err error
 		t   = time.Now()
 	)
-	defer s.pushOpExecResult(stat.MethodObjectSearchV2, err, t)
+	defer func() { s.pushOpExecResult(stat.MethodObjectSearchV2, err, t) }()
 
 	if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
 		return s.signSearchResponse(nil, err, req)
@@ -2127,6 +2127,7 @@ func (s *Server) SearchV2Buffered(ctx context.Context, req *protoobject.SearchV2
 	respBody, err := s.processSearchRequest(ctx, req, cnrID)
 
 	if respBufErr, ok := errors.AsType[igrpc.MemBufferSliceError](err); ok {
+		err = nil // defer: the response of another node is passed on
 		return mem.BufferSlice(respBufErr)
 	}
 
