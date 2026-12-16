@@ -151,11 +151,12 @@ func (m mockedPayments) UnpaidSince(cID cid.ID) (unpaidFromEpoch int64, err erro
 
 type mockedObjectStorage struct {
 	lastObj *object.Object
+	err     error
 }
 
 func (m *mockedObjectStorage) Put(_ context.Context, obj *object.Object, _ []byte) error {
 	m.lastObj = obj
-	return nil
+	return m.err
 }
 
 func (m *mockedObjectStorage) IsLocked(context.Context, oid.Address) (bool, error) {
@@ -215,6 +216,30 @@ func (s *stubPutServerStream) SendAndClose(resp *protoobject.PutResponse) error 
 	return nil
 }
 
+// newTestPutService returns a service that puts objects of a container with
+// one node into the given storage.
+func newTestPutService(key *ecdsa.PrivateKey, storage putsvc.ObjectStorage) *putsvc.Service {
+	var network mockedNetwork
+	network.containerNodes = mockedContainerNodes{
+		unsortedNodes: [][]netmap.NodeInfo{
+			{
+				netmaptest.NodeInfo(),
+			},
+		},
+	}
+
+	return putsvc.NewService(network, nil,
+		mockedQuota{},
+		mockedPayments{},
+		putsvc.WithKeyStorage(objutil.NewKeyStorage(key, nil, nil)),
+		putsvc.WithContainerSource(mockedContainerSource{cnr: containertest.Container()}),
+		putsvc.WithMaxSizeSource(mockedMaxObjectSize{}),
+		putsvc.WithNetworkState(mockedNetworkState{}),
+		putsvc.WithObjectStorage(storage),
+		putsvc.WithTombstoneVerifier(nopTombstoneVerifier{}),
+	)
+}
+
 func signPutChunkV229(t testing.TB, signer neofscrypto.Signer, req *protoobject.PutRequest) *protosession.RequestVerificationHeader {
 	t.Helper()
 	rawReq, sz := protoencoding.EncodeRequest(nil, req.GetBody(), req.GetMetaHeader())
@@ -241,27 +266,9 @@ func TestServer_Put(t *testing.T) {
 
 	const streamID = 1324
 
-	var network mockedNetwork
-	network.containerNodes = mockedContainerNodes{
-		unsortedNodes: [][]netmap.NodeInfo{
-			{
-				netmaptest.NodeInfo(),
-			},
-		},
-	}
-
 	storage := &mockedObjectStorage{}
 
-	putSvc := putsvc.NewService(network, nil,
-		mockedQuota{},
-		mockedPayments{},
-		putsvc.WithKeyStorage(objutil.NewKeyStorage(&signer.ECDSAPrivateKey, nil, nil)),
-		putsvc.WithContainerSource(mockedContainerSource{cnr: containertest.Container()}),
-		putsvc.WithMaxSizeSource(mockedMaxObjectSize{}),
-		putsvc.WithNetworkState(mockedNetworkState{}),
-		putsvc.WithObjectStorage(storage),
-		putsvc.WithTombstoneVerifier(nopTombstoneVerifier{}),
-	)
+	putSvc := newTestPutService(&signer.ECDSAPrivateKey, storage)
 
 	srv := objectsvc.New(noopPutHandler{putSvc: putSvc}, fsChain, nil, nil, signer.ECDSAPrivateKey, mtrc, aclChecker, reqInfoExt, nil, fixedFutureTimeProvider{}, zap.NewNop())
 

@@ -504,8 +504,11 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 		if req, err = gStream.Recv(); err != nil {
 			if errors.Is(err, io.EOF) {
 				resp, err = ps.close()
-				err = s.sendPutResponse(gStream, resp, err, reqFirst)
-				return err
+				sendErr := s.sendPutResponse(gStream, resp, err, reqFirst)
+				if err == nil {
+					err = sendErr // defer
+				}
+				return sendErr
 			}
 			return err
 		}
@@ -530,16 +533,15 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 		signedObjChunk := !isInit && reqFirst.GetBody().GetInit().GetSignature() != nil
 		if !firstMessage && util.NewSignatureSchemeRequest(reqFirst.MetaHeader) {
 			if req.MetaHeader != nil {
-				err = s.sendStatusPutResponse(gStream, newBadRequestError("meta header must be empty for chunk messages"), reqFirst)
-				return err
+				err = newBadRequestError("meta header must be empty for chunk messages") // defer
+				return s.sendStatusPutResponse(gStream, err, reqFirst)
 			}
 			if !signedObjChunk {
 				err = icrypto.VerifyStreamRequestSignature(ctx, req, reqFirst.MetaHeader, magicNumber, protoobject.ObjectService_Put_FullMethodName, s.fsChain)
 			}
 		} else {
 			if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
-				err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
-				return err
+				return s.sendStatusPutResponse(gStream, err, reqFirst)
 			}
 			if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
 				err = s.sendStatusPutResponse(gStream, err, reqFirst)
@@ -553,8 +555,7 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 			}
 		}
 		if err != nil {
-			err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
-			return err
+			return s.sendStatusPutResponse(gStream, err, reqFirst)
 		}
 
 		if s.fsChain.LocalNodeUnderMaintenance() {
@@ -578,8 +579,8 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 
 		switch v := req.GetBody().GetObjectPart().(type) {
 		default:
-			err = s.sendStatusPutResponse(gStream, fmt.Errorf("invalid object put stream part type %T", v), reqFirst) // assign for defer
-			return err
+			err = fmt.Errorf("invalid object put stream part type %T", v) // defer
+			return s.sendStatusPutResponse(gStream, err, reqFirst)
 		case *protoobject.PutRequest_Body_Init_:
 			if !firstMessage && util.NewSignatureSchemeRequest(reqFirst.MetaHeader) {
 				err = newBadRequestError(invalidRequestBodyMessage + ": unexpected init message") // defer
@@ -593,14 +594,12 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 		//nolint:staticcheck // we must still support it yet
 		case *protoobject.PutRequest_Body_Chunk:
 			if err = ps.forwardChunkRequest(req, v.Chunk); err != nil {
-				err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
-				return err
+				return s.sendStatusPutResponse(gStream, err, reqFirst)
 			}
 			continue
 		case *protoobject.PutRequest_Body_PayloadChunk:
 			if err = ps.forwardPayloadChunkRequest(req, v.PayloadChunk); err != nil {
-				err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
-				return err
+				return s.sendStatusPutResponse(gStream, err, reqFirst)
 			}
 			continue
 		}
@@ -653,8 +652,10 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 			return s.sendStatusPutResponse(gStream, err, reqFirst)
 		}
 
-		if reqInfo, objOwner, err := s.reqInfoProc.PutRequestToInfo(ctx, req, initPart, cnrID, op, reqMD.tokens); err != nil {
-			if !errors.Is(err, aclsvc.ErrSkipRequest) {
+		// another error variable to not shadow err used in defer
+		if reqInfo, objOwner, infoErr := s.reqInfoProc.PutRequestToInfo(ctx, req, initPart, cnrID, op, reqMD.tokens); infoErr != nil {
+			if !errors.Is(infoErr, aclsvc.ErrSkipRequest) {
+				err = infoErr
 				if !errors.Is(err, apistatus.Error) {
 					err = newBadRequestError(err.Error()) // defer
 				}
@@ -673,8 +674,7 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 		}
 
 		if err = ps.forwardInitRequest(req, initPart, reqMD); err != nil {
-			err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
-			return err
+			return s.sendStatusPutResponse(gStream, err, reqFirst)
 		}
 	}
 }
