@@ -87,7 +87,10 @@ type Handlers interface {
 //   - [stat.MethodObjectSearch]
 //   - [stat.MethodObjectRange]
 type MetricCollector interface {
-	// HandleOpExecResult handles measured execution results of the given op.
+	// HandleOpExecResult handles measured execution results of the given op. An
+	// op that is answered with a failure status or with the incomplete one, or
+	// whose response could not be sent, is not successful. A response of another
+	// node that is passed on as it is counts as successful whatever its status.
 	HandleOpExecResult(_ stat.Method, success bool, _ time.Duration)
 
 	AddPutPayload(int)
@@ -504,8 +507,11 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 		if req, err = gStream.Recv(); err != nil {
 			if errors.Is(err, io.EOF) {
 				resp, err = ps.close()
-				err = s.sendPutResponse(gStream, resp, err, reqFirst)
-				return err
+				sendErr := s.sendPutResponse(gStream, resp, err, reqFirst)
+				if err == nil {
+					err = sendErr // defer
+				}
+				return sendErr
 			}
 			return err
 		}
@@ -530,20 +536,18 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 		signedObjChunk := !isInit && reqFirst.GetBody().GetInit().GetSignature() != nil
 		if !firstMessage && util.NewSignatureSchemeRequest(reqFirst.MetaHeader) {
 			if req.MetaHeader != nil {
-				err = s.sendStatusPutResponse(gStream, newBadRequestError("meta header must be empty for chunk messages"), reqFirst)
-				return err
+				err = newBadRequestError("meta header must be empty for chunk messages") // defer
+				return s.sendStatusPutResponse(gStream, err, reqFirst)
 			}
 			if !signedObjChunk {
 				err = icrypto.VerifyStreamRequestSignature(ctx, req, reqFirst.MetaHeader, magicNumber, protoobject.ObjectService_Put_FullMethodName, s.fsChain)
 			}
 		} else {
 			if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
-				err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
-				return err
+				return s.sendStatusPutResponse(gStream, err, reqFirst)
 			}
-			if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
-				err = s.sendStatusPutResponse(gStream, err, reqFirst)
-				return err
+			if err = util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
+				return s.sendStatusPutResponse(gStream, err, reqFirst)
 			}
 
 			if !signedObjChunk && util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
@@ -553,8 +557,7 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 			}
 		}
 		if err != nil {
-			err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
-			return err
+			return s.sendStatusPutResponse(gStream, err, reqFirst)
 		}
 
 		if s.fsChain.LocalNodeUnderMaintenance() {
@@ -565,7 +568,8 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 			typ := first.GetHeader().GetObjectType()
 			if reqFirst.GetMetaHeader().GetTtl() != 1 || first.GetSignature() == nil ||
 				typ != protoobject.ObjectType_TOMBSTONE && typ != protoobject.ObjectType_LOCK {
-				return s.sendStatusPutResponse(gStream, apistatus.ErrNodeUnderMaintenance, reqFirst)
+				err = apistatus.ErrNodeUnderMaintenance // defer
+				return s.sendStatusPutResponse(gStream, err, reqFirst)
 			}
 		}
 
@@ -578,8 +582,8 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 
 		switch v := req.GetBody().GetObjectPart().(type) {
 		default:
-			err = s.sendStatusPutResponse(gStream, fmt.Errorf("invalid object put stream part type %T", v), reqFirst) // assign for defer
-			return err
+			err = fmt.Errorf("invalid object put stream part type %T", v) // defer
+			return s.sendStatusPutResponse(gStream, err, reqFirst)
 		case *protoobject.PutRequest_Body_Init_:
 			if !firstMessage && util.NewSignatureSchemeRequest(reqFirst.MetaHeader) {
 				err = newBadRequestError(invalidRequestBodyMessage + ": unexpected init message") // defer
@@ -593,14 +597,12 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 		//nolint:staticcheck // we must still support it yet
 		case *protoobject.PutRequest_Body_Chunk:
 			if err = ps.forwardChunkRequest(req, v.Chunk); err != nil {
-				err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
-				return err
+				return s.sendStatusPutResponse(gStream, err, reqFirst)
 			}
 			continue
 		case *protoobject.PutRequest_Body_PayloadChunk:
 			if err = ps.forwardPayloadChunkRequest(req, v.PayloadChunk); err != nil {
-				err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
-				return err
+				return s.sendStatusPutResponse(gStream, err, reqFirst)
 			}
 			continue
 		}
@@ -653,8 +655,10 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 			return s.sendStatusPutResponse(gStream, err, reqFirst)
 		}
 
-		if reqInfo, objOwner, err := s.reqInfoProc.PutRequestToInfo(ctx, req, initPart, cnrID, op, reqMD.tokens); err != nil {
-			if !errors.Is(err, aclsvc.ErrSkipRequest) {
+		// another error variable to not shadow err used in defer
+		if reqInfo, objOwner, infoErr := s.reqInfoProc.PutRequestToInfo(ctx, req, initPart, cnrID, op, reqMD.tokens); infoErr != nil {
+			if !errors.Is(infoErr, aclsvc.ErrSkipRequest) {
+				err = infoErr
 				if !errors.Is(err, apistatus.Error) {
 					err = newBadRequestError(err.Error()) // defer
 				}
@@ -673,8 +677,7 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 		}
 
 		if err = ps.forwardInitRequest(req, initPart, reqMD); err != nil {
-			err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
-			return err
+			return s.sendStatusPutResponse(gStream, err, reqFirst)
 		}
 	}
 }
@@ -706,7 +709,7 @@ func (s *Server) Delete(ctx context.Context, req *protoobject.DeleteRequest) (*p
 	if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
 		return s.makeStatusDeleteResponse(err, req), nil
 	}
-	if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
+	if err = util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
 		return s.makeStatusDeleteResponse(err, req), nil
 	}
 
@@ -720,7 +723,8 @@ func (s *Server) Delete(ctx context.Context, req *protoobject.DeleteRequest) (*p
 	}
 
 	if s.fsChain.LocalNodeUnderMaintenance() {
-		return s.makeStatusDeleteResponse(apistatus.ErrNodeUnderMaintenance, req), nil
+		err = apistatus.ErrNodeUnderMaintenance // defer
+		return s.makeStatusDeleteResponse(err, req), nil
 	}
 
 	body := req.Body
@@ -814,7 +818,7 @@ func (s *Server) HeadBuffered(ctx context.Context, req *protoobject.HeadRequest)
 	if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
 		return s.makeStatusHeadResponse(req, err)
 	}
-	if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
+	if err = util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
 		return s.makeStatusHeadResponse(req, err)
 	}
 
@@ -828,7 +832,8 @@ func (s *Server) HeadBuffered(ctx context.Context, req *protoobject.HeadRequest)
 	}
 
 	if s.fsChain.LocalNodeUnderMaintenance() {
-		return s.makeStatusHeadResponse(req, apistatus.ErrNodeUnderMaintenance)
+		err = apistatus.ErrNodeUnderMaintenance // defer
+		return s.makeStatusHeadResponse(req, err)
 	}
 
 	body := req.Body
@@ -1172,7 +1177,7 @@ func (s *Server) Get(req *protoobject.GetRequest, gStream protoobject.ObjectServ
 	if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
 		return s.sendStatusGetResponse(req, gStream, err)
 	}
-	if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
+	if err = util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
 		return s.sendStatusGetResponse(req, gStream, err)
 	}
 
@@ -1186,7 +1191,8 @@ func (s *Server) Get(req *protoobject.GetRequest, gStream protoobject.ObjectServ
 	}
 
 	if s.fsChain.LocalNodeUnderMaintenance() {
-		return s.sendStatusGetResponse(req, gStream, apistatus.ErrNodeUnderMaintenance)
+		err = apistatus.ErrNodeUnderMaintenance // defer
+		return s.sendStatusGetResponse(req, gStream, err)
 	}
 
 	body := req.Body
@@ -2063,12 +2069,12 @@ func (s *Server) SearchV2Buffered(ctx context.Context, req *protoobject.SearchV2
 		err error
 		t   = time.Now()
 	)
-	defer s.pushOpExecResult(stat.MethodObjectSearchV2, err, t)
+	defer func() { s.pushOpExecResult(stat.MethodObjectSearchV2, err, t) }()
 
 	if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
 		return s.signSearchResponse(nil, err, req)
 	}
-	if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
+	if err = util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
 		return s.signSearchResponse(nil, err, req)
 	}
 
@@ -2082,7 +2088,8 @@ func (s *Server) SearchV2Buffered(ctx context.Context, req *protoobject.SearchV2
 	}
 
 	if s.fsChain.LocalNodeUnderMaintenance() {
-		return s.signSearchResponse(nil, apistatus.ErrNodeUnderMaintenance, req)
+		err = apistatus.ErrNodeUnderMaintenance // defer
+		return s.signSearchResponse(nil, err, req)
 	}
 
 	body := req.Body
@@ -2127,6 +2134,7 @@ func (s *Server) SearchV2Buffered(ctx context.Context, req *protoobject.SearchV2
 	respBody, err := s.processSearchRequest(ctx, req, cnrID)
 
 	if respBufErr, ok := errors.AsType[igrpc.MemBufferSliceError](err); ok {
+		err = nil // defer: the response of another node is passed on
 		return mem.BufferSlice(respBufErr)
 	}
 
