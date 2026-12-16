@@ -543,9 +543,8 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 			if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
 				return s.sendStatusPutResponse(gStream, err, reqFirst)
 			}
-			if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
-				err = s.sendStatusPutResponse(gStream, err, reqFirst)
-				return err
+			if err = util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
+				return s.sendStatusPutResponse(gStream, err, reqFirst)
 			}
 
 			if !signedObjChunk && util.NewSignatureSchemeRequest(req.GetMetaHeader()) {
@@ -706,7 +705,7 @@ func (s *Server) Delete(ctx context.Context, req *protoobject.DeleteRequest) (*p
 	if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
 		return s.makeStatusDeleteResponse(err, req), nil
 	}
-	if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
+	if err = util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
 		return s.makeStatusDeleteResponse(err, req), nil
 	}
 
@@ -814,7 +813,7 @@ func (s *Server) HeadBuffered(ctx context.Context, req *protoobject.HeadRequest)
 	if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
 		return s.makeStatusHeadResponse(req, err)
 	}
-	if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
+	if err = util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
 		return s.makeStatusHeadResponse(req, err)
 	}
 
@@ -1172,7 +1171,7 @@ func (s *Server) Get(req *protoobject.GetRequest, gStream protoobject.ObjectServ
 	if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
 		return s.sendStatusGetResponse(req, gStream, err)
 	}
-	if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
+	if err = util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
 		return s.sendStatusGetResponse(req, gStream, err)
 	}
 
@@ -2068,7 +2067,7 @@ func (s *Server) SearchV2Buffered(ctx context.Context, req *protoobject.SearchV2
 	if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
 		return s.signSearchResponse(nil, err, req)
 	}
-	if err := util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
+	if err = util.VerifyRequestValidityTime(s.chainTime.Now(), req.MetaHeader); err != nil {
 		return s.signSearchResponse(nil, err, req)
 	}
 

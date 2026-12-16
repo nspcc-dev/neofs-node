@@ -111,6 +111,10 @@ func (x *failingPutServerStream) SendAndClose(resp *protoobject.PutResponse) err
 	return x.err
 }
 
+type fixedTimeProvider time.Time
+
+func (x fixedTimeProvider) Now() time.Time { return time.Time(x) }
+
 type recordingGetServerStream struct {
 	grpc.ServerStream
 	ctx   context.Context
@@ -258,6 +262,7 @@ func TestServer_OpExecResult(t *testing.T) {
 		aclChecker  v2.ACLChecker
 		reqInfoExt  ACLInfoExtractor
 		nodeClients ClientConstructor
+		now         time.Time
 		opErr       error // result of the operation itself
 		corruptSig  bool
 	}
@@ -266,6 +271,7 @@ func TestServer_OpExecResult(t *testing.T) {
 			fsChain:    nopFSChain{},
 			aclChecker: nopACLChecker{},
 			reqInfoExt: nopReqInfoExtractor{},
+			now:        time.Now(),
 		}
 		if change != nil {
 			change(&cfg)
@@ -275,7 +281,7 @@ func TestServer_OpExecResult(t *testing.T) {
 		mtrc := new(execResultRecorder)
 		srv := New(fixedResultHandlers{putSvc: putSvc, err: cfg.opErr}, cfg.fsChain,
 			fixedResultSearchStorage{err: cfg.opErr}, nil, signer.ECDSAPrivateKey, mtrc,
-			cfg.aclChecker, cfg.reqInfoExt, cfg.nodeClients, fixedFutureTimeProvider{}, zap.NewNop())
+			cfg.aclChecker, cfg.reqInfoExt, cfg.nodeClients, fixedTimeProvider(cfg.now), zap.NewNop())
 		return srv, mtrc, cfg
 	}
 
@@ -286,6 +292,9 @@ func TestServer_OpExecResult(t *testing.T) {
 		ops    []stat.Method // all if empty
 	}{
 		{name: "OK"},
+		{name: "expired request", code: protostatus.RequestExpired, change: func(c *config) {
+			c.now = time.Now().Add(time.Hour)
+		}},
 		{name: "invalid request signature", code: protostatus.SignatureVerificationFail, change: func(c *config) {
 			c.corruptSig = true
 		}},
