@@ -354,14 +354,43 @@ func initNetmapState(c *cfg) {
 	)
 
 	updateLocalState(c, epoch, ni)
-	c.restoreMaintenance(ni)
+	c.restoreMaintenance(ni, c.localCandidate)
 }
 
-// restoreMaintenance starts the maintenance of a node that the network map
-// has in maintenance. For the start only: a later network map must not
-// override a status command.
-func (c *cfg) restoreMaintenance(ni *netmap.NodeInfo) {
-	if c.needBootstrap() && ni != nil && ni.IsMaintenance() {
+// localCandidate returns the candidate record of the node if any. Its state
+// can be ahead of the network map.
+func (c *cfg) localCandidate() (*netmap.NodeInfo, error) {
+	candidates, err := c.nCli.GetCandidates()
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range candidates {
+		if bytes.Equal(candidates[i].PublicKey(), c.binPublicKey) {
+			return &candidates[i], nil
+		}
+	}
+
+	return nil, nil
+}
+
+// restoreMaintenance starts the maintenance of a node that is in the network
+// map if its candidate record says so, or its network map entry if there is
+// no record or it cannot be read. For the start only: a later network map
+// must not override a status command.
+func (c *cfg) restoreMaintenance(ni *netmap.NodeInfo, candidate func() (*netmap.NodeInfo, error)) {
+	if !c.needBootstrap() || ni == nil {
+		return
+	}
+
+	cand, err := candidate()
+	if err != nil {
+		c.log.Warn("could not get candidate record of the node, going by its network map entry", zap.Error(err))
+	} else if cand != nil {
+		ni = cand
+	}
+
+	if ni.IsMaintenance() {
 		c.startMaintenance()
 	}
 }

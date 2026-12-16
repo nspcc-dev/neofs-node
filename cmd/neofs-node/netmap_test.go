@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"errors"
 	"maps"
 	"testing"
 
@@ -297,15 +298,24 @@ func TestRestoreMaintenance(t *testing.T) {
 	maintenance.SetMaintenance()
 
 	for _, tc := range []struct {
-		name        string
-		ni          *netmap.NodeInfo
+		name      string
+		ni        *netmap.NodeInfo
+		candidate *netmap.NodeInfo
+		// the candidate record cannot be read
+		err         error
 		relay       bool
 		maintenance bool
 	}{
 		{name: "not in the network map"},
-		{name: "online", ni: &online},
-		{name: "maintenance", ni: &maintenance, maintenance: true},
-		{name: "maintenance, relay mode", ni: &maintenance, relay: true},
+		{name: "online", ni: &online, candidate: &online},
+		{name: "maintenance", ni: &maintenance, candidate: &maintenance, maintenance: true},
+		{name: "online, no candidate record", ni: &online},
+		{name: "maintenance, no candidate record", ni: &maintenance, maintenance: true},
+		{name: "maintenance set, the network map is behind", ni: &online, candidate: &maintenance, maintenance: true},
+		{name: "online set, the network map is behind", ni: &maintenance, candidate: &online},
+		{name: "online, no reading of the candidate record", ni: &online, err: errors.New("any")},
+		{name: "maintenance, no reading of the candidate record", ni: &maintenance, err: errors.New("any"), maintenance: true},
+		{name: "maintenance, relay mode", ni: &maintenance, candidate: &maintenance, relay: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var c cfg
@@ -313,7 +323,12 @@ func TestRestoreMaintenance(t *testing.T) {
 			c.cfgNetmap.state = newNetworkState(c.log, 0)
 			c.cfgNetmap.needBootstrap = !tc.relay
 
-			c.restoreMaintenance(tc.ni)
+			c.restoreMaintenance(tc.ni, func() (*netmap.NodeInfo, error) {
+				// asked only for a node that is in the network map
+				require.False(t, tc.relay)
+				require.NotNil(t, tc.ni)
+				return tc.candidate, tc.err
+			})
 			require.Equal(t, tc.maintenance, c.isMaintenance.Load())
 		})
 	}

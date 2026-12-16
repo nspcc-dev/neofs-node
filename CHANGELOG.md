@@ -28,6 +28,7 @@ Changelog for NeoFS Node
 - `neofs_node_object_*_req_count_success` metrics counted requests refused in maintenance, expired requests and failed or incomplete PUT and SEARCH requests as successful (#4412)
 - SN that the network map had in maintenance served object requests after a restart (#4412)
 - SN's heartbeat could undo `neofs-cli control set-status` given shortly before an epoch change, and `--status maintenance` could be ignored shortly after `--status online` (#4412)
+- SN restarted before the network map showed its last `neofs-cli control set-status --status maintenance` or `online` command could undo the command (#4412)
 
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)
