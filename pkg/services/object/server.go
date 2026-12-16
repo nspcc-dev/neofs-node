@@ -87,7 +87,10 @@ type Handlers interface {
 //   - [stat.MethodObjectSearch]
 //   - [stat.MethodObjectRange]
 type MetricCollector interface {
-	// HandleOpExecResult handles measured execution results of the given op.
+	// HandleOpExecResult handles measured execution results of the given op. An
+	// op that is answered with a failure status or with the incomplete one, or
+	// whose response could not be sent, is not successful. A response of another
+	// node that is passed on as it is counts as successful whatever its status.
 	HandleOpExecResult(_ stat.Method, success bool, _ time.Duration)
 
 	AddPutPayload(int)
@@ -565,7 +568,8 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 			typ := first.GetHeader().GetObjectType()
 			if reqFirst.GetMetaHeader().GetTtl() != 1 || first.GetSignature() == nil ||
 				typ != protoobject.ObjectType_TOMBSTONE && typ != protoobject.ObjectType_LOCK {
-				return s.sendStatusPutResponse(gStream, apistatus.ErrNodeUnderMaintenance, reqFirst)
+				err = apistatus.ErrNodeUnderMaintenance // defer
+				return s.sendStatusPutResponse(gStream, err, reqFirst)
 			}
 		}
 
@@ -719,7 +723,8 @@ func (s *Server) Delete(ctx context.Context, req *protoobject.DeleteRequest) (*p
 	}
 
 	if s.fsChain.LocalNodeUnderMaintenance() {
-		return s.makeStatusDeleteResponse(apistatus.ErrNodeUnderMaintenance, req), nil
+		err = apistatus.ErrNodeUnderMaintenance // defer
+		return s.makeStatusDeleteResponse(err, req), nil
 	}
 
 	body := req.Body
@@ -827,7 +832,8 @@ func (s *Server) HeadBuffered(ctx context.Context, req *protoobject.HeadRequest)
 	}
 
 	if s.fsChain.LocalNodeUnderMaintenance() {
-		return s.makeStatusHeadResponse(req, apistatus.ErrNodeUnderMaintenance)
+		err = apistatus.ErrNodeUnderMaintenance // defer
+		return s.makeStatusHeadResponse(req, err)
 	}
 
 	body := req.Body
@@ -1185,7 +1191,8 @@ func (s *Server) Get(req *protoobject.GetRequest, gStream protoobject.ObjectServ
 	}
 
 	if s.fsChain.LocalNodeUnderMaintenance() {
-		return s.sendStatusGetResponse(req, gStream, apistatus.ErrNodeUnderMaintenance)
+		err = apistatus.ErrNodeUnderMaintenance // defer
+		return s.sendStatusGetResponse(req, gStream, err)
 	}
 
 	body := req.Body
@@ -2081,7 +2088,8 @@ func (s *Server) SearchV2Buffered(ctx context.Context, req *protoobject.SearchV2
 	}
 
 	if s.fsChain.LocalNodeUnderMaintenance() {
-		return s.signSearchResponse(nil, apistatus.ErrNodeUnderMaintenance, req)
+		err = apistatus.ErrNodeUnderMaintenance // defer
+		return s.signSearchResponse(nil, err, req)
 	}
 
 	body := req.Body

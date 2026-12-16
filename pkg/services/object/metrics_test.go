@@ -292,6 +292,9 @@ func TestServer_OpExecResult(t *testing.T) {
 		ops    []stat.Method // all if empty
 	}{
 		{name: "OK"},
+		{name: "node under maintenance", code: protostatus.NodeUnderMaintenance, change: func(c *config) {
+			c.fsChain = maintenanceFSChain{}
+		}},
 		{name: "expired request", code: protostatus.RequestExpired, change: func(c *config) {
 			c.now = time.Now().Add(time.Hour)
 		}},

@@ -25,7 +25,7 @@ Changelog for NeoFS Node
 - SN that registered as online while in maintenance (set offline and then online again, or reloaded with changed attributes) was online in the network map but refused object requests with "node is under maintenance" (#4433)
 - Payload-only GET of a split object failed with "node is under maintenance" or "object not found" although another container node had the requested part (#4412)
 - Policer removed the copies made by `neofs-cli control shards evacuate` when the evacuated shard was the preferred one of the object (#4435)
-- `neofs_node_object_*_req_count_success` metrics counted expired requests and failed or incomplete PUT and SEARCH requests as successful (#4412)
+- `neofs_node_object_*_req_count_success` metrics counted requests refused in maintenance, expired requests and failed or incomplete PUT and SEARCH requests as successful (#4412)
 
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)
