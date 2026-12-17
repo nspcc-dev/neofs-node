@@ -1,48 +1,25 @@
 package objectcore
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"bytes"
 	"errors"
 	"fmt"
-	"strings"
 
-	iec "github.com/nspcc-dev/neofs-node/internal/ec"
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 )
 
 func (v *FormatValidator) checkEC(hdr object.Object, rules []netmap.ECRule, blank bool, isParent bool) (bool, error) {
-	attrs := hdr.Attributes()
-	var ecAttr string
-	if len(attrs) > 0 {
-		if first := attrs[0].Key(); strings.HasPrefix(first, object.AttributeECPrefix) {
-			if !isParent {
-				for i := 1; i < len(attrs); i++ {
-					if !strings.HasPrefix(attrs[i].Key(), object.AttributeECPrefix) {
-						return false, fmt.Errorf("mix of EC (%s) and non-EC (%s) attributes", first, attrs[i].Key())
-					}
-				}
-			}
+	ecPartInfo, isECPart := hdr.GetECPartInfo()
 
-			ecAttr = first
-		} else {
-			for i := 1; i < len(attrs); i++ {
-				if strings.HasPrefix(attrs[i].Key(), object.AttributeECPrefix) {
-					ecAttr = attrs[i].Key()
-					if !isParent {
-						return false, fmt.Errorf("mix of EC (%s) and non-EC (%s) attributes", attrs[i].Key(), first)
-					}
-
-					break
-				}
-			}
-		}
-	}
+	ecPartHashes := hdr.ECPartHashes()
 
 	if len(rules) == 0 {
-		if ecAttr != "" {
-			return false, fmt.Errorf("object with EC attributes %s in container without EC rules", ecAttr)
+		if isECPart {
+			return false, errors.New("EC part object in container without EC rules")
+		}
+		if len(ecPartHashes) > 0 {
+			return false, errors.New("object with EC part hashes in container without EC rules")
 		}
 		return false, nil
 	}
@@ -51,34 +28,50 @@ func (v *FormatValidator) checkEC(hdr object.Object, rules []netmap.ECRule, blan
 	default:
 		return false, fmt.Errorf("unsupported object type %v", typ)
 	case object.TypeTombstone, object.TypeLock, object.TypeLink:
-		if ecAttr != "" {
-			return false, fmt.Errorf("%s object with EC attribute %s", typ, ecAttr)
+		if isECPart {
+			return false, fmt.Errorf("EC part object of %s type", typ)
 		}
+		if len(ecPartHashes) > 0 {
+			return false, fmt.Errorf("object with EC part hashes of %s type", typ)
+		}
+		return false, nil
 	case object.TypeRegular:
-		if isParent {
-			return false, nil
-		}
-
-		if blank {
-			if ecAttr != "" {
-				return false, errors.New("blank object with EC attributes")
-			}
-			break
-		}
-
-		if ecAttr == "" {
-			return false, errors.New("missing EC attributes in regular object")
-		}
-
-		if err := v.checkECPart(hdr, rules); err != nil {
-			return false, fmt.Errorf("invalid regular EC part object: %w", err)
-		}
 	}
 
-	return ecAttr != "", nil
+	if isParent {
+		if isECPart {
+			return false, errors.New("parent regular object with EC part info")
+		}
+		return false, nil
+	}
+
+	if len(ecPartHashes) > 0 {
+		return false, errors.New("EC part hashes in non-parent regular object")
+	}
+
+	if blank {
+		if isECPart {
+			return false, errors.New("EC part info in blank non-parent regular object")
+		}
+		return false, nil
+	}
+
+	if !isECPart {
+		return false, errors.New("missing EC part info in non-parent regular object")
+	}
+
+	if err := v.checkECPart(hdr, ecPartInfo, rules); err != nil {
+		return false, fmt.Errorf("invalid regular EC part object: %w", err)
+	}
+
+	return true, nil
 }
 
-func (v *FormatValidator) checkECPart(part object.Object, rules []netmap.ECRule) error {
+func (v *FormatValidator) checkECPart(part object.Object, pi object.ECPartInfo, rules []netmap.ECRule) error {
+	if len(part.Attributes()) > 0 {
+		return errors.New("non-empty attributes")
+	}
+
 	if part.Signature() != nil {
 		return errors.New("signed EC part")
 	}
@@ -108,18 +101,16 @@ func (v *FormatValidator) checkECPart(part object.Object, rules []netmap.ECRule)
 		return fmt.Errorf("diff creation epoch in parent (%d) and part (%d)", parentVal, partVal)
 	}
 
-	pi, err := iec.GetRequiredPartInfo(part)
-	if err != nil {
-		return fmt.Errorf("unavailable part info: %w", err)
-	}
-	if pi.RuleIndex >= len(rules) {
-		return fmt.Errorf("rule index attribute (%d) overflows total number of rules in policy (%d)", pi.RuleIndex, len(rules))
+	ruleIdx := pi.RuleIndex()
+
+	if ruleIdx >= uint32(len(rules)) {
+		return fmt.Errorf("rule index (%d) overflows total number of rules in policy (%d)", ruleIdx, len(rules))
 	}
 
-	rule := rules[pi.RuleIndex]
+	rule := rules[ruleIdx]
 	dataPartNum := rule.DataPartNum()
-	if total := dataPartNum + rule.ParityPartNum(); pi.Index >= int(total) {
-		return fmt.Errorf("part index attribute (%d) overflows total number of parts in policy (%d)", pi.Index, total)
+	if total := dataPartNum + rule.ParityPartNum(); pi.PartIndex() >= total {
+		return fmt.Errorf("part index (%d) overflows total number of parts in policy (%d)", pi.PartIndex(), total)
 	}
 
 	parentPldLen := parent.PayloadSize()
@@ -143,44 +134,29 @@ func (v *FormatValidator) checkECPart(part object.Object, rules []netmap.ECRule)
 	return checkECParent(*parent, part, rules, pi)
 }
 
-func checkECParent(parent, part object.Object, rules []netmap.ECRule, pi iec.PartInfo) error {
-	var hashAttr string
-	for _, attr := range parent.Attributes() {
-		if strings.HasPrefix(attr.Key(), object.AttributeECPrefix) {
-			if attr.Key() != object.AttributeECPartHashes {
-				return fmt.Errorf("parent object has prohibited EC %s attribute", attr.Key())
-			}
-			hashAttr = attr.Value()
-			break
-		}
-	}
-	if hashAttr == "" {
-		return fmt.Errorf("missing %s EC attribute in parent object", object.AttributeECPartHashes)
-	}
-
+func checkECParent(parent, part object.Object, rules []netmap.ECRule, pi object.ECPartInfo) error {
 	cs, ok := part.PayloadChecksum()
 	if !ok {
 		return errors.New("EC part does not have payload checksum")
 	}
 
-	const sumLen = sha256.Size*2 + 1 // "<sum>,"
 	var off int
 	for i, rule := range rules {
-		if i == pi.RuleIndex {
-			off += sumLen * pi.Index
+		if uint32(i) == pi.RuleIndex() {
+			off += int(pi.PartIndex())
 			break
 		}
-		off += sumLen * int(rule.DataPartNum()+rule.ParityPartNum())
+		off += int(rule.DataPartNum() + rule.ParityPartNum())
 	}
 
-	if len(hashAttr) < off+sumLen-1 {
-		return fmt.Errorf("parent header does not have enough checksums for EC part: EC rule index: %d, part index: %d", pi.RuleIndex, pi.Index)
+	ecPartHashes := parent.ECPartHashes()
+
+	if len(ecPartHashes) <= off {
+		return fmt.Errorf("parent header does not have enough checksums for EC part: EC rule index: %d, part index: %d", pi.RuleIndex(), pi.PartIndex())
 	}
 
-	csFromParentStr := hashAttr[off : off+sumLen-1] // without comma
-	csStr := hex.EncodeToString(cs.Value())
-	if csStr != csFromParentStr {
-		return fmt.Errorf("EC part payload checksum (%s) does not equal parent's one (%s)", csStr, csFromParentStr)
+	if !bytes.Equal(cs.Value(), ecPartHashes[off][:]) {
+		return fmt.Errorf("EC part payload checksum (%x) does not equal parent's one (%x)", cs.Value(), ecPartHashes[off][:])
 	}
 
 	return nil

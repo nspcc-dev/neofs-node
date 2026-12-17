@@ -527,7 +527,7 @@ func TestStorageEngine_GetECPart(t *testing.T) {
 		piAny := pi
 		piAny.Index = -1
 		piAnother := pi
-		piAnother.Index = math.MaxInt
+		piAnother.Index = math.MaxUint32
 
 		anotherPartObj, err := iec.FormObjectForECPart(neofscryptotest.Signer(), parentObj, testutil.RandByteSlice(32), piAnother)
 		require.NoError(t, err)

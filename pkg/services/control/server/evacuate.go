@@ -62,37 +62,36 @@ func (s *Server) replicate(addr oid.Address, obj *object.Object) error {
 		return nil
 	}
 
-	pi, err := iec.GetPartInfo(*obj)
-	if err != nil {
-		s.log.Error("invalid EC part object detected", zap.Stringer("object", addr), zap.Error(err))
-		return nil // skip object
-	}
-
 	pl, err := s.placement.GetContainerPlacement(cid)
 	if err != nil {
 		return fmt.Errorf("can't build a list of container nodes: %w", err)
 	}
 
-	ecRules := pl.ECRules
-	var totalECParts int
-	if pi.RuleIndex >= 0 {
-		if pi.RuleIndex >= len(ecRules) { // covers non-EC container
-			s.log.Error("rule index overflows total number of EC rules in part object", zap.Stringer("object", addr),
-				zap.Int("ruleIdx", pi.RuleIndex), zap.Int("totalRules", len(ecRules)))
-			return nil // skip object
-		}
-		totalECParts = int(ecRules[pi.RuleIndex].DataPartNum + ecRules[pi.RuleIndex].ParityPartNum)
-		if pi.Index >= totalECParts {
-			s.log.Error("part index overflows total number of EC parts in part object", zap.Stringer("object", addr),
-				zap.Int("partIdx", pi.Index), zap.Int("totalParts", totalECParts))
-			return nil // skip object
-		}
-	}
+	pi, isECPart := obj.GetECPartInfo()
 
 	var nodes []netmap.NodeInfo
-	if pi.RuleIndex >= 0 {
-		n := pl.NodeSets[pi.RuleIndex]
-		for i := range iec.NodeSequenceForPart(pi.Index, totalECParts, len(n)) {
+
+	if isECPart {
+		ecRules := pl.ECRules
+		ruleIdx := pi.RuleIndex()
+
+		if ruleIdx >= uint32(len(ecRules)) { // covers non-EC container
+			s.log.Error("rule index overflows total number of EC rules in part object", zap.Stringer("object", addr),
+				zap.Uint32("ruleIdx", pi.RuleIndex()), zap.Int("totalRules", len(ecRules)))
+			return nil // skip object
+		}
+
+		totalECParts := int(ecRules[ruleIdx].DataPartNum + ecRules[ruleIdx].ParityPartNum)
+		partIdx := pi.PartIndex()
+
+		if partIdx >= uint32(totalECParts) {
+			s.log.Error("part index overflows total number of EC parts in part object", zap.Stringer("object", addr),
+				zap.Uint32("partIdx", partIdx), zap.Int("totalParts", totalECParts))
+			return nil // skip object
+		}
+
+		n := pl.NodeSets[ruleIdx]
+		for i := range iec.NodeSequenceForPart(int(partIdx), totalECParts, len(n)) {
 			if s.nodeState.IsLocalNodePublicKey(n[i].PublicKey()) {
 				break
 			}

@@ -191,6 +191,24 @@ func printHeader(cmd *cobra.Command, obj *object.Object) error {
 	common.PrintChecksum(cmd, "Checksum", obj.PayloadChecksum)
 	cmd.Printf("Type: %s\n", obj.Type())
 
+	ecPartInfo, isECPart := obj.GetECPartInfo()
+	ecPartHashes := obj.ECPartHashes()
+
+	if isECPart || len(ecPartHashes) > 0 {
+		cmd.Println("Erasure coding:")
+	}
+	if isECPart {
+		cmd.Printf(" Rule index: %d\n", ecPartInfo.RuleIndex())
+		cmd.Printf(" Part index: %d\n", ecPartInfo.PartIndex())
+	}
+	if len(ecPartHashes) > 0 {
+		cmd.Printf(" Part hashes: %x", ecPartHashes[0])
+		for i := 1; i < len(ecPartHashes); i++ {
+			cmd.Printf(", %x", ecPartHashes[i])
+		}
+		cmd.Println()
+	}
+
 	cmd.Println("Attributes:")
 	for _, attr := range obj.Attributes() {
 		key, val := common.FormatAttribute(attr.Key(), attr.Value(), rawAttributes)

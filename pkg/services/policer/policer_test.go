@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"math"
@@ -1852,15 +1851,12 @@ type testLocalNode struct {
 }
 
 func (x *testLocalNode) setECPartResult(t *testing.T, obj object.Object) {
-	attrs := obj.Attributes()
-	rule, err := strconv.ParseInt(attrs[0].Value(), 10, 64)
-	require.NoError(t, err)
-	part, err := strconv.ParseInt(attrs[1].Value(), 10, 64)
-	require.NoError(t, err)
+	ecPartInfo, isECPart := obj.GetECPartInfo()
+	require.True(t, isECPart)
 
 	x.obj = obj
-	x.objECRule = int(rule)
-	x.objECPart = int(part)
+	x.objECRule = int(ecPartInfo.RuleIndex())
+	x.objECPart = int(ecPartInfo.PartIndex())
 }
 
 func newTestLocalNode() *testLocalNode {
@@ -2201,19 +2197,11 @@ func (x *mockAPIConnections) headObject(_ context.Context, node netmap.NodeInfo,
 	if !ok {
 		return object.Object{}, errors.New("[test] unexpected conn/object accessed")
 	}
-	attrs := v.hdr.Attributes()
-	if len(attrs) == 0 {
+	ecPartInfo, isECPart := v.hdr.GetECPartInfo()
+	if !isECPart {
 		return v.hdr, v.err
 	}
-	ecRule, err := strconv.ParseInt(attrs[0].Value(), 10, 8)
-	if err != nil {
-		return object.Object{}, fmt.Errorf("[test] unexpected object EC rule attr value: %s", attrs[0].Value())
-	}
-	ecPart, err := strconv.ParseInt(attrs[1].Value(), 10, 8)
-	if err != nil {
-		return object.Object{}, fmt.Errorf("[test] unexpected object EC part attr value: %s", attrs[1].Value())
-	}
-	if int(ecRule) != pi.RuleIndex || int(ecPart) != pi.Index {
+	if int(ecPartInfo.RuleIndex()) != pi.RuleIndex || int(ecPartInfo.PartIndex()) != pi.Index {
 		return object.Object{}, apistatus.ErrObjectNotFound
 	}
 
@@ -2316,12 +2304,7 @@ func TestPolicer_checkECParts_BoundsParentPayloadSize(t *testing.T) {
 		parentHdr.SetPayloadSize(parentSz)
 
 		var hdr object.Object
-		var attrRule, attrPart object.Attribute
-		attrRule.SetKey(object.AttributeECRuleIndex)
-		attrRule.SetValue("0")
-		attrPart.SetKey(object.AttributeECPartIndex)
-		attrPart.SetValue("1")
-		hdr.SetAttributes(attrRule, attrPart)
+		hdr.SetECPartInfo(object.NewECPartInfo(0, 1))
 		hdr.SetParent(&parentHdr) // derives the parent ID from the header
 		// must match ceil(parentSz/DataPartNum), or the part is rejected first
 		hdr.SetPayloadSize((parentSz + uint64(rule.DataPartNum) - 1) / uint64(rule.DataPartNum))

@@ -59,7 +59,7 @@ func invalidMetaBucketKeyErr(key []byte, cause error) error {
 // PutMetadataForObject fills object meta-data indexes using bbolt transaction.
 // Transaction must be writable. Additional bucket for container's meta-data
 // may be created using {255, CID...} form as a key.
-// `__NEOFS__EC_PART_HASHES` parent's EC attribute and attributes with `$Object:`
+// Parent's EC part hashes and attributes with `$Object:`
 // keys are skipped.
 func PutMetadataForObject(tx *bbolt.Tx, hdr object.Object, phy bool) error {
 	metaBkt, err := tx.CreateBucketIfNotExists(metaBucketKey(hdr.GetContainerID()))
@@ -136,6 +136,18 @@ func PutMetadataForObject(tx *bbolt.Tx, hdr object.Object, phy bool) error {
 			return err
 		}
 	}
+	if ecPartInfo, isECPart := hdr.GetECPartInfo(); isECPart {
+		ruleIdx := uint64(ecPartInfo.RuleIndex())
+		var ruleIdxInt signed256.Int
+		if err = putIntAttribute(metaBkt, &keyBuf, id, object.FilterECPartRuleIndex, strconv.FormatUint(ruleIdx, 10), ruleIdxInt.SetUint64(ruleIdx)); err != nil {
+			return err
+		}
+		partIdx := uint64(ecPartInfo.PartIndex())
+		var partIdxInt signed256.Int
+		if err = putIntAttribute(metaBkt, &keyBuf, id, object.FilterECPartIndex, strconv.FormatUint(partIdx, 10), partIdxInt.SetUint64(partIdx)); err != nil {
+			return err
+		}
+	}
 	attrs := hdr.Attributes()
 	for i := range attrs {
 		ak, av := attrs[i].Key(), attrs[i].Value()
@@ -144,8 +156,7 @@ func PutMetadataForObject(tx *bbolt.Tx, hdr object.Object, phy bool) error {
 			continue
 		}
 		switch ak {
-		case object.AttributeECPartHashes,
-			object.AttributeNonce:
+		case object.AttributeNonce:
 			// indexing these attributes has no practical meaning
 			continue
 		case object.AttributeAssociatedObject:

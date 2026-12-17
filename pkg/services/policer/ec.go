@@ -594,7 +594,7 @@ func (p *Policer) headECPart(ctx context.Context, timeout time.Duration, node ne
 		return object.Object{}, fmt.Errorf("wrong parent ID in received object %s", got)
 	}
 
-	if err = checkECAttributesInReceivedObject(hdr, ruleIdx, partIdx); err != nil {
+	if err = checkECPartHeader(hdr, ruleIdx, partIdx); err != nil {
 		return object.Object{}, err
 	}
 
@@ -681,31 +681,19 @@ func (p *Policer) recreateECPart(ctx context.Context, parent object.Object, rule
 	return nil
 }
 
-func checkECAttributesInReceivedObject(hdr object.Object, ruleIdx, partIdx int) error {
-	// copy-paste from GET service
-	var found uint8
-	const expected = 2
-
-	attrs := hdr.Attributes()
-	for i := range attrs {
-		switch attrs[i].Key() {
-		default:
-			continue
-		case object.AttributeECRuleIndex:
-			if attrs[i].Value() != strconv.Itoa(ruleIdx) {
-				return fmt.Errorf("wrong EC rule index attribute in received object for part: requested %v, got %q", ruleIdx, attrs[i].Value())
-			}
-		case object.AttributeECPartIndex:
-			if attrs[i].Value() != strconv.Itoa(partIdx) {
-				return fmt.Errorf("wrong EC part index attribute in received object for part: requested %v, got %q", partIdx, attrs[i].Value())
-			}
-		}
-
-		found++
-		if found == expected {
-			return nil
-		}
+func checkECPartHeader(hdr object.Object, ruleIdx, partIdx int) error {
+	ecPartInfo, isECPart := hdr.GetECPartInfo()
+	if !isECPart {
+		return errors.New("missing EC part info")
 	}
 
-	return fmt.Errorf("not all EC attributes received: requested %d, got %d", expected, found)
+	if ecPartInfo.RuleIndex() != uint32(ruleIdx) {
+		return fmt.Errorf("wrong EC rule index in received object for part: requested %d, got %d", ruleIdx, ecPartInfo.RuleIndex())
+	}
+
+	if ecPartInfo.PartIndex() != uint32(partIdx) {
+		return fmt.Errorf("wrong EC part index in received object for part: requested %d, got %d", partIdx, ecPartInfo.PartIndex())
+	}
+
+	return nil
 }

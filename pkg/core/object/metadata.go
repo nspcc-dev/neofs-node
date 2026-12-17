@@ -873,6 +873,9 @@ func decodeOIDFromCursor(cursor string) ([]byte, error) {
 func blindlyProcess(fs object.SearchFilters) bool {
 	for i := range fs {
 		if fs[i].Operation() == object.MatchNotPresent && fs[i].IsNonAttribute() {
+			if hdr := fs[i].Header(); hdr == object.FilterECPartRuleIndex || hdr == object.FilterECPartIndex {
+				continue
+			}
 			return true
 		}
 

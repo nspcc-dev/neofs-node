@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -731,6 +732,7 @@ func TestObjectHeaders(t *testing.T) {
 		object.NewAttribute("foo", "bar"),
 		object.NewAttribute("hello", "world"),
 	)
+	obj.SetECPartInfo(object.NewECPartInfo(rand.Uint32(), rand.Uint32()))
 
 	t.Run("child", func(t *testing.T) {
 		childOwner := user.ID{53, 227, 83, 145, 150, 191, 175, 252, 101, 125, 181, 30, 178, 95, 219, 37, 50, 241, 23, 162, 232, 20, 135, 225, 219}
