@@ -145,9 +145,30 @@ func TestSetNetmapStatus_FailedOnlineAfterOfflineCommand(t *testing.T) {
 
 	err := c.SetNetmapStatus(control.NetmapStatus_ONLINE)
 	require.ErrorIs(t, err, client.ErrConnectionLost)
+	require.ErrorContains(t, err, "addNode")
 	// the heartbeat is on again, with it the node registers once it is dropped
 	require.False(t, c.cfgNetmap.reBoostrapTurnedOff.Load())
 	require.False(t, c.isMaintenance.Load())
+}
+
+func TestSetNetmapStatus_OnlineAfterOfflineCommand(t *testing.T) {
+	// offline was set, the network map still has the node online
+	c := newTestCfgWithoutChain(t, control.NetmapStatus_ONLINE)
+	c.cfgNetmap.reBoostrapTurnedOff.Store(true)
+
+	// not skipped: the node registers again, which fails here
+	err := c.SetNetmapStatus(control.NetmapStatus_ONLINE)
+	require.ErrorIs(t, err, client.ErrConnectionLost)
+	require.ErrorContains(t, err, "addNode")
+	require.False(t, c.cfgNetmap.reBoostrapTurnedOff.Load())
+
+	// a second offline is sent as before, and offline for a node that is out of
+	// the network map is skipped
+	c.cfgNetmap.reBoostrapTurnedOff.Store(true)
+	require.ErrorIs(t, c.SetNetmapStatus(control.NetmapStatus_OFFLINE), client.ErrConnectionLost)
+	c.cfgNetmap.state.setControlNetmapStatus(control.NetmapStatus_OFFLINE)
+	require.NoError(t, c.SetNetmapStatus(control.NetmapStatus_OFFLINE))
+	require.True(t, c.cfgNetmap.reBoostrapTurnedOff.Load())
 }
 
 func TestSetNetmapStatus_NoOp(t *testing.T) {

@@ -634,17 +634,23 @@ func (c *cfg) handleLocalNodeInfoFromNetwork(ni *netmap.NodeInfo) {
 // bootstrapOnline puts node into the map with online state. Node's
 // maintenance, if any, stops with it.
 func (c *cfg) bootstrapOnline() error {
+	err := c.registerOnline()
+	if err == nil {
+		c.stopMaintenance()
+	}
+	return err
+}
+
+// registerOnline sends the request that puts node into the map with online
+// state.
+func (c *cfg) registerOnline() error {
 	c.log.Info("bootstrapping with online state")
 	c.cfgNodeInfo.localInfoLock.RLock()
 	ni := c.cfgNodeInfo.localInfo
 	c.cfgNodeInfo.localInfoLock.RUnlock()
 	ni.SetOnline()
 
-	err := c.nCli.AddPeer(ni, c.key.PublicKey())
-	if err == nil {
-		c.stopMaintenance()
-	}
-	return err
+	return c.nCli.AddPeer(ni, c.key.PublicKey())
 }
 
 // heartbeat sends UpdatePeer transaction with the current

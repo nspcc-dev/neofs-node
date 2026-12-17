@@ -472,8 +472,11 @@ func (c *cfg) SetNetmapStatus(st control.NetmapStatus) error {
 
 	var currentStatus = c.cfgNetmap.state.controlNetmapStatus()
 
-	// the kept status can be behind the previous command
-	if currentStatus == st && c.statusToAnnounce() == st {
+	// the kept status can be behind the previous command. After `offline` it is
+	// the old one until the node is out of the network map: `online` is not a
+	// repetition then
+	if currentStatus == st && c.statusToAnnounce() == st &&
+		(st != control.NetmapStatus_ONLINE || !c.cfgNetmap.reBoostrapTurnedOff.Load()) {
 		return nil // no-op
 	}
 
@@ -496,8 +499,13 @@ func (c *cfg) SetNetmapStatus(st control.NetmapStatus) error {
 		c.cfgNetmap.reBoostrapTurnedOff.Store(false)
 		return c.setMaintenanceStatus()
 	case control.NetmapStatus_ONLINE:
-		c.cfgNetmap.reBoostrapTurnedOff.Store(false)
+		leaving := c.cfgNetmap.reBoostrapTurnedOff.Swap(false)
 		c.stopMaintenance()
+		if leaving {
+			// the offline request removes the candidate record, which a state
+			// update needs
+			return c.registerOnline()
+		}
 		return c.updateNetMapState(netmaprpc.NodeStateOnline)
 	default:
 		return fmt.Errorf("unsupported status %v", st)
