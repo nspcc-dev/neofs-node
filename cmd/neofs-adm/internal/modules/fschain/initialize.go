@@ -1,7 +1,6 @@
 package fschain
 
 import (
-	"errors"
 	"fmt"
 	"time"
 
@@ -33,11 +32,7 @@ type initializeContext struct {
 	// ConsensusAcc is used for retrieving the committee address and the verification script.
 	ConsensusAcc *wallet.Account
 	Wallets      []*wallet.Wallet
-	// Accounts contains simple signature accounts in the same order as in Wallets.
-	Accounts     []*wallet.Account
-	Contracts    map[string]*contractState
 	Command      *cobra.Command
-	ContractPath string
 }
 
 func newInitializeContext(cmd *cobra.Command, v *viper.Viper) (*initializeContext, error) {
@@ -62,49 +57,11 @@ func newInitializeContext(cmd *cobra.Command, v *viper.Viper) (*initializeContex
 		return nil, fmt.Errorf("can't find consensus account: %w", err)
 	}
 
-	var ctrPath string
-	if cmd.Name() == "init" {
-		if viper.GetInt64(epochDurationInitFlag) <= 0 {
-			return nil, errors.New("epoch duration must be positive")
-		}
-
-		if viper.GetInt64(maxObjectSizeInitFlag) <= 0 {
-			return nil, errors.New("max object size must be positive")
-		}
-	}
-
-	needContracts := cmd.Name() == "update-contracts" || cmd.Name() == "init"
-	if needContracts {
-		ctrPath, err = cmd.Flags().GetString(contractsInitFlag)
-		if err != nil {
-			return nil, fmt.Errorf("invalid contracts path: %w", err)
-		}
-	}
-
-	accounts := make([]*wallet.Account, len(wallets))
-	for i, w := range wallets {
-		acc, err := n3util.GetWalletAccount(w, singleAccountName)
-		if err != nil {
-			return nil, fmt.Errorf("wallet %s is invalid (no single account): %w", w.Path(), err)
-		}
-		accounts[i] = acc
-	}
-
 	initCtx := &initializeContext{
 		ConsensusAcc: consensusAcc,
 		CommitteeAcc: committeeAcc,
 		Wallets:      wallets,
-		Accounts:     accounts,
 		Command:      cmd,
-		Contracts:    make(map[string]*contractState),
-		ContractPath: ctrPath,
-	}
-
-	if needContracts {
-		err := initCtx.readContracts(fullContractList)
-		if err != nil {
-			return nil, err
-		}
 	}
 
 	cliCtx, err := defaultClientContext(c, committeeAcc)
@@ -147,34 +104,11 @@ func (c *initializeContext) getSigner(fancyScope bool, acc *wallet.Account) tran
 		return *signer
 	}
 
-	balanceHash, err := nnsReader.ResolveFSContract(nns.NameBalance)
-	if err != nil && c.Contracts[balanceContract] != nil {
-		balanceHash = c.Contracts[balanceContract].Hash
-	}
-	cntHash, err := nnsReader.ResolveFSContract(nns.NameContainer)
-	if err != nil && c.Contracts[containerContract] != nil {
-		cntHash = c.Contracts[containerContract].Hash
-	}
-	netmapHash, err := nnsReader.ResolveFSContract(nns.NameNetmap)
-	if err != nil && c.Contracts[netmapContract] != nil {
-		netmapHash = c.Contracts[netmapContract].Hash
-	}
+	balanceHash, _ := nnsReader.ResolveFSContract(nns.NameBalance)
+	cntHash, _ := nnsReader.ResolveFSContract(nns.NameContainer)
+	netmapHash, _ := nnsReader.ResolveFSContract(nns.NameNetmap)
 
 	signer = morphClient.GetUniversalSignerScope(nnsHash, balanceHash, cntHash, netmapHash)
-	// Deploy-only rules.
-	signer.Rules = append(signer.Rules, transaction.WitnessRule{
-		Action: transaction.WitnessAllow,
-		Condition: &transaction.ConditionAnd{
-			(*transaction.ConditionCalledByContract)(&balanceHash),
-			(*transaction.ConditionScriptHash)(&netmapHash),
-		}}, transaction.WitnessRule{
-		Action: transaction.WitnessAllow,
-		Condition: &transaction.ConditionAnd{
-			(*transaction.ConditionCalledByContract)(&cntHash),
-			(*transaction.ConditionScriptHash)(&netmapHash),
-		}},
-	)
-
 	signer.Account = acc.Contract.ScriptHash()
 
 	return *signer
