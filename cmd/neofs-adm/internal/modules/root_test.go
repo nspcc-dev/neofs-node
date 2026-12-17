@@ -84,3 +84,20 @@ func TestNoConfigSubcommand(t *testing.T) {
 		require.NotEqual(t, "config", cmd.Name())
 	}
 }
+
+func TestUpdateContractsRequiresContractsFlag(t *testing.T) {
+	t.Cleanup(func() {
+		cmdflagstest.ResetFlags(rootCmd)
+		rootCmd.SetArgs(nil)
+	})
+	rootCmd.SetOut(io.Discard)
+	rootCmd.SetErr(io.Discard)
+	rootCmd.SetArgs([]string{
+		"fschain", "update-contracts",
+		"-r", "http://127.0.0.1:1",
+		"--alphabet-wallets", "/nonexistent",
+	})
+
+	err := rootCmd.Execute()
+	require.ErrorContains(t, err, `required flag(s) "contracts" not set`)
+}
