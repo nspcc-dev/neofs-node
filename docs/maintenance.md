@@ -24,7 +24,9 @@ To stop the maintenance, use the same command with the `online` state.
 Note that the node starts maintenance instantly, while the network map state is changed
 asynchronously: Inner Ring receives switch requests and updates the state of the candidate node for the
 next network map. The change will take effect no earlier than the next epoch
-in which a new version of the network map is released.
+in which a new version of the network map is released. If the command could not
+send its request, a node that is in the network map has changed its own state
+all the same and announces it with its next heartbeat.
 
 Until then other nodes treat the node as an online one: if it is switched off,
 its replicas can be recreated like those of a failed node. A restarted node

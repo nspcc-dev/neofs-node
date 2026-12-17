@@ -104,7 +104,11 @@ func TestBuildNetworkInfo(t *testing.T) {
 	})
 }
 
-func TestSetNetmapStatus_FailedOnlineAfterOffline(t *testing.T) {
+// newTestCfgWithoutChain returns a node with the given status kept from the
+// network map whose requests to the chain fail with [client.ErrConnectionLost].
+func newTestCfgWithoutChain(t *testing.T, inNetmap control.NetmapStatus) *cfg {
+	t.Helper()
+
 	key, err := keys.NewPrivateKey()
 	require.NoError(t, err)
 
@@ -117,14 +121,71 @@ func TestSetNetmapStatus_FailedOnlineAfterOffline(t *testing.T) {
 	c.nCli = nCli
 	c.cfgNetmap.needBootstrap = true
 	c.cfgNetmap.state = newNetworkState(c.log, 0)
-	c.cfgNetmap.state.setControlNetmapStatus(control.NetmapStatus_OFFLINE)
+	c.cfgNetmap.state.setControlNetmapStatus(inNetmap)
+	return c
+}
+
+func TestSetNetmapStatus_FailedOnlineAfterOffline(t *testing.T) {
+	c := newTestCfgWithoutChain(t, control.NetmapStatus_OFFLINE)
 	c.cfgNetmap.reBoostrapTurnedOff.Store(true)
 	c.isMaintenance.Store(true)
 
-	err = c.SetNetmapStatus(control.NetmapStatus_ONLINE)
+	err := c.SetNetmapStatus(control.NetmapStatus_ONLINE)
 	require.ErrorIs(t, err, client.ErrConnectionLost)
 	require.True(t, c.cfgNetmap.reBoostrapTurnedOff.Load())
 	require.True(t, c.isMaintenance.Load())
+}
+
+func TestSetNetmapStatus_FailedOnlineAfterOfflineCommand(t *testing.T) {
+	// offline was set, the network map does not show it yet
+	c := newTestCfgWithoutChain(t, control.NetmapStatus_MAINTENANCE)
+	c.cfgNetmap.reBoostrapTurnedOff.Store(true)
+	c.isMaintenance.Store(true)
+
+	err := c.SetNetmapStatus(control.NetmapStatus_ONLINE)
+	require.ErrorIs(t, err, client.ErrConnectionLost)
+	// the heartbeat is on again, with it the node registers once it is dropped
+	require.False(t, c.cfgNetmap.reBoostrapTurnedOff.Load())
+	require.False(t, c.isMaintenance.Load())
+}
+
+func TestSetNetmapStatus_NoOp(t *testing.T) {
+	const online, maintenance = control.NetmapStatus_ONLINE, control.NetmapStatus_MAINTENANCE
+
+	for _, tc := range []struct {
+		name string
+		// the status kept from the network map
+		inNetmap control.NetmapStatus
+		// whether the node is under maintenance
+		maintenance bool
+		set         control.NetmapStatus
+		// whether the request is attempted, which fails here
+		attempted bool
+	}{
+		{name: "online", inNetmap: online, set: online},
+		{name: "maintenance", inNetmap: maintenance, maintenance: true, set: maintenance},
+		{name: "online while maintenance is on its way", inNetmap: online, maintenance: true, set: online, attempted: true},
+		{name: "maintenance while online is on its way", inNetmap: maintenance, set: maintenance, attempted: true},
+		{name: "online again while it is on its way", inNetmap: maintenance, set: online, attempted: true},
+		{name: "maintenance again while it is on its way", inNetmap: online, maintenance: true, set: maintenance, attempted: true},
+		{name: "online from maintenance", inNetmap: maintenance, maintenance: true, set: online, attempted: true},
+		{name: "maintenance from online", inNetmap: online, set: maintenance, attempted: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newTestCfgWithoutChain(t, tc.inNetmap)
+			c.isMaintenance.Store(tc.maintenance)
+
+			err := c.SetNetmapStatus(tc.set)
+			if !tc.attempted {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, client.ErrConnectionLost)
+			// the node has the requested state, the next heartbeat announces it
+			require.Equal(t, tc.set == maintenance, c.isMaintenance.Load())
+			require.Equal(t, tc.set, c.statusToAnnounce())
+		})
+	}
 }
 
 func TestStopMaintenance(t *testing.T) {
@@ -254,6 +315,42 @@ func TestRestoreMaintenance(t *testing.T) {
 
 			c.restoreMaintenance(tc.ni)
 			require.Equal(t, tc.maintenance, c.isMaintenance.Load())
+		})
+	}
+}
+
+func TestStatusToAnnounce(t *testing.T) {
+	var online, maintenance, undefined netmap.NodeInfo
+	online.SetOnline()
+	maintenance.SetMaintenance()
+
+	for _, tc := range []struct {
+		name string
+		// whether the node is under maintenance
+		maintenance bool
+		// what the network map that comes next has for the node, nil if nothing
+		inNetmap *netmap.NodeInfo
+		exp      control.NetmapStatus
+	}{
+		{name: "online", inNetmap: &online, exp: control.NetmapStatus_ONLINE},
+		{name: "maintenance", maintenance: true, inNetmap: &maintenance, exp: control.NetmapStatus_MAINTENANCE},
+		{name: "online, the network map is behind", inNetmap: &maintenance, exp: control.NetmapStatus_ONLINE},
+		{name: "maintenance, the network map is behind", maintenance: true, inNetmap: &online, exp: control.NetmapStatus_MAINTENANCE},
+		{name: "not in the network map", exp: control.NetmapStatus_OFFLINE},
+		{name: "maintenance, not in the network map", maintenance: true, exp: control.NetmapStatus_OFFLINE},
+		{name: "undefined state in the network map", inNetmap: &undefined, exp: control.NetmapStatus_STATUS_UNDEFINED},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var c cfg
+			c.log = zap.NewNop()
+			c.cfgNetmap.state = newNetworkState(c.log, 0)
+
+			if tc.maintenance {
+				c.startMaintenance()
+			}
+			c.cfgNetmap.state.setNodeInfo(tc.inNetmap)
+
+			require.Equal(t, tc.exp, c.statusToAnnounce())
 		})
 	}
 }

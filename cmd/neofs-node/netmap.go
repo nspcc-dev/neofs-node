@@ -443,7 +443,8 @@ func (c *cfg) SetNetmapStatus(st control.NetmapStatus) error {
 
 	var currentStatus = c.cfgNetmap.state.controlNetmapStatus()
 
-	if currentStatus == st {
+	// the kept status can be behind the previous command
+	if currentStatus == st && c.statusToAnnounce() == st {
 		return nil // no-op
 	}
 
