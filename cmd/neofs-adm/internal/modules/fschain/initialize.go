@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nspcc-dev/neo-go/pkg/core/transaction"
+	"github.com/nspcc-dev/neo-go/pkg/rpcclient"
 	"github.com/nspcc-dev/neo-go/pkg/rpcclient/actor"
 	"github.com/nspcc-dev/neo-go/pkg/rpcclient/invoker"
 	"github.com/nspcc-dev/neo-go/pkg/smartcontract/trigger"
@@ -24,9 +25,17 @@ type cache struct {
 	nnsContract *nns.ContractReader
 }
 
+type hashVUBPair struct {
+	hash util.Uint256
+	vub  uint32
+}
+
 type initializeContext struct {
-	clientContext
 	cache
+	Client          *rpcclient.Client
+	CommitteeAct    *actor.Actor     // committee actor with the Global witness scope
+	ReadOnlyInvoker *invoker.Invoker // R/O contract invoker, does not contain any signer
+	SentTxs         []hashVUBPair
 	// CommitteeAcc is used for retrieving the committee address and the verification script.
 	CommitteeAcc *wallet.Account
 	// ConsensusAcc is used for retrieving the committee address and the verification script.
@@ -57,24 +66,52 @@ func newInitializeContext(cmd *cobra.Command, v *viper.Viper) (*initializeContex
 		return nil, fmt.Errorf("can't find consensus account: %w", err)
 	}
 
-	initCtx := &initializeContext{
-		ConsensusAcc: consensusAcc,
-		CommitteeAcc: committeeAcc,
-		Wallets:      wallets,
-		Command:      cmd,
-	}
-
-	cliCtx, err := defaultClientContext(c, committeeAcc)
+	commAct, err := actor.New(c, []actor.SignerAccount{{
+		Signer: transaction.Signer{
+			Account: committeeAcc.Contract.ScriptHash(),
+			Scopes:  transaction.Global, // Used for test invocations only, safe to be this way.
+		},
+		Account: committeeAcc,
+	}})
 	if err != nil {
 		return nil, fmt.Errorf("client context: %w", err)
 	}
-	initCtx.clientContext = *cliCtx
 
-	return initCtx, nil
+	return &initializeContext{
+		Client:          c,
+		CommitteeAct:    commAct,
+		ReadOnlyInvoker: invoker.New(c, nil),
+		ConsensusAcc:    consensusAcc,
+		CommitteeAcc:    committeeAcc,
+		Wallets:         wallets,
+		Command:         cmd,
+	}, nil
 }
 
 func (c *initializeContext) awaitTx() error {
-	return c.clientContext.awaitTx(c.Command)
+	if len(c.SentTxs) == 0 {
+		return nil
+	}
+
+	err := awaitTx(c.Command, c.Client, c.SentTxs)
+	c.SentTxs = c.SentTxs[:0]
+
+	return err
+}
+
+func (c *initializeContext) sendTx(tx *transaction.Transaction) error {
+	h, err := c.Client.SendRawTransaction(tx)
+	if err != nil {
+		return err
+	}
+
+	if h != tx.Hash() {
+		return fmt.Errorf("sent and actual tx hashes mismatch:\n\tsent: %v\n\tactual: %v", tx.Hash().StringLE(), h.StringLE())
+	}
+
+	c.SentTxs = append(c.SentTxs, hashVUBPair{hash: h, vub: tx.ValidUntilBlock})
+
+	return nil
 }
 
 func (c *initializeContext) nnsReader() (util.Uint160, *nns.ContractReader, error) {
@@ -114,18 +151,7 @@ func (c *initializeContext) getSigner(fancyScope bool, acc *wallet.Account) tran
 	return *signer
 }
 
-func (c *clientContext) awaitTx(cmd *cobra.Command) error {
-	if len(c.SentTxs) == 0 {
-		return nil
-	}
-
-	err := awaitTx(cmd, c.Client, c.SentTxs)
-	c.SentTxs = c.SentTxs[:0]
-
-	return err
-}
-
-func awaitTx(cmd *cobra.Command, c Client, txs []hashVUBPair) error {
+func awaitTx(cmd *cobra.Command, c *rpcclient.Client, txs []hashVUBPair) error {
 	cmd.Println("Waiting for transactions to persist...")
 
 	const pollInterval = time.Second
@@ -235,5 +261,5 @@ func (c *initializeContext) sendMultiTx(script []byte, fancyScope bool, withCons
 		}
 	}
 
-	return c.sendTx(tx, c.Command, false)
+	return c.sendTx(tx)
 }

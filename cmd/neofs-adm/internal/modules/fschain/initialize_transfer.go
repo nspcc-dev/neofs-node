@@ -13,7 +13,7 @@ func (c *initializeContext) multiSignAndSend(tx *transaction.Transaction, accTyp
 		return err
 	}
 
-	return c.sendTx(tx, c.Command, false)
+	return c.sendTx(tx)
 }
 
 func (c *initializeContext) multiSign(tx *transaction.Transaction, accType string) error {
