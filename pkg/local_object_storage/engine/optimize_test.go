@@ -15,6 +15,7 @@ import (
 	cidtest "github.com/nspcc-dev/neofs-sdk-go/container/id/test"
 	neofscryptotest "github.com/nspcc-dev/neofs-sdk-go/crypto/test"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
+	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
 	"github.com/stretchr/testify/require"
 )
 
@@ -121,6 +122,35 @@ func TestStorageEngine_OptimizeShardLocation(t *testing.T) {
 			got, err := other.Get(addr, false)
 			require.NoError(t, err)
 			require.Equal(t, obj, got)
+		})
+	})
+
+	t.Run("keeps copy on preferred shard that is marked itself", func(t *testing.T) {
+		const gcInterval = time.Second
+
+		synctest.Test(t, func(t *testing.T) {
+			e := newEngine(t, shard.WithGCRemoverSleepInterval(gcInterval))
+			obj := generateObjectWithCID(cidtest.ID())
+			addr := obj.Address()
+			shards := e.sortedShards(addr.Object())
+			target, other := shards[0], shards[1]
+
+			require.NoError(t, target.Put(obj, nil))
+			require.NoError(t, other.Put(obj, nil))
+			// as left from the time when another shard was the preferred one
+			require.NoError(t, target.MarkGarbage(addr.Container(), []oid.ID{addr.Object()}, GarbageMarkRedundant))
+
+			moved, err := e.OptimizeShardLocation(context.Background(), addr, addr.Object(), []string{target.ID().String(), other.ID().String()})
+			require.NoError(t, err)
+			require.False(t, moved)
+
+			time.Sleep(2 * gcInterval)
+
+			got, err := target.Get(addr, false)
+			require.NoError(t, err)
+			require.Equal(t, obj, got)
+			_, err = other.Get(addr, false)
+			require.ErrorIs(t, err, apistatus.ErrObjectNotFound)
 		})
 	})
 
