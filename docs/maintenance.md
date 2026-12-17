@@ -34,9 +34,9 @@ the network map shows the new state: `neofs-cli netmap nodeinfo` shows it for
 the node itself, `neofs-cli netmap snapshot` for all nodes. The same applies
 when the maintenance is stopped.
 
-A node that is restarted while the network map shows it in the MM state keeps
-that state in the network map, but serves object operations again. Repeating
-the command changes nothing then, the state being set already.
+A node that is restarted while the network map shows it in the MM state starts
+in maintenance and denies object operations, unless it registers again at
+start (see below).
 
 The network map keeps the MM state for as long as the node sends heartbeats. A
 node that is switched off is removed from the network map like any other one,

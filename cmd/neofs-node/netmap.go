@@ -343,6 +343,8 @@ func initNetmapState(c *cfg) {
 			stateWord = "online"
 		case ni.IsOffline():
 			stateWord = "offline"
+		case ni.IsMaintenance():
+			stateWord = "maintenance"
 		}
 	}
 
@@ -352,6 +354,16 @@ func initNetmapState(c *cfg) {
 	)
 
 	updateLocalState(c, epoch, ni)
+	c.restoreMaintenance(ni)
+}
+
+// restoreMaintenance starts the maintenance of a node that the network map
+// has in maintenance. For the start only: a later network map must not
+// override a status command.
+func (c *cfg) restoreMaintenance(ni *netmap.NodeInfo) {
+	if c.needBootstrap() && ni != nil && ni.IsMaintenance() {
+		c.startMaintenance()
+	}
 }
 
 func getNetworkState(c *cfg) (uint64, *netmap.NodeInfo, error) {

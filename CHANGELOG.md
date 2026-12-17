@@ -26,6 +26,7 @@ Changelog for NeoFS Node
 - Payload-only GET of a split object failed with "node is under maintenance" or "object not found" although another container node had the requested part (#4412)
 - Policer removed the copies made by `neofs-cli control shards evacuate` when the evacuated shard was the preferred one of the object (#4435)
 - `neofs_node_object_*_req_count_success` metrics counted requests refused in maintenance, expired requests and failed or incomplete PUT and SEARCH requests as successful (#4412)
+- SN that the network map had in maintenance served object requests after a restart (#4412)
 
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)

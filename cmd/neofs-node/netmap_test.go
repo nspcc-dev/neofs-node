@@ -229,3 +229,31 @@ func TestNetmapStatusMetric(t *testing.T) {
 	s.setControlNetmapStatus(control.NetmapStatus_MAINTENANCE)
 	require.EqualValues(t, control.NetmapStatus_MAINTENANCE, get())
 }
+
+func TestRestoreMaintenance(t *testing.T) {
+	var online, maintenance netmap.NodeInfo
+	online.SetOnline()
+	maintenance.SetMaintenance()
+
+	for _, tc := range []struct {
+		name        string
+		ni          *netmap.NodeInfo
+		relay       bool
+		maintenance bool
+	}{
+		{name: "not in the network map"},
+		{name: "online", ni: &online},
+		{name: "maintenance", ni: &maintenance, maintenance: true},
+		{name: "maintenance, relay mode", ni: &maintenance, relay: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var c cfg
+			c.log = zap.NewNop()
+			c.cfgNetmap.state = newNetworkState(c.log, 0)
+			c.cfgNetmap.needBootstrap = !tc.relay
+
+			c.restoreMaintenance(tc.ni)
+			require.Equal(t, tc.maintenance, c.isMaintenance.Load())
+		})
+	}
+}
