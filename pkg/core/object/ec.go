@@ -80,6 +80,30 @@ func (v *FormatValidator) checkECPart(part object.Object, pi object.ECPartInfo, 
 		return errors.New("session token detected")
 	}
 
+	if part.SessionTokenV2() != nil {
+		return errors.New("session V2 token detected")
+	}
+
+	if !part.ExpirationTime().IsZero() {
+		return errors.New("expiration time detected")
+	}
+
+	if !part.GetPreviousID().IsZero() {
+		return errors.New("previous split object ID detected")
+	}
+
+	if !part.GetFirstID().IsZero() {
+		return errors.New("first split object ID detected")
+	}
+
+	if len(part.Children()) > 0 {
+		return errors.New("split children detected")
+	}
+
+	if part.SplitID() != nil {
+		return errors.New("split ID detected")
+	}
+
 	parent := part.Parent()
 	if parent == nil {
 		return errors.New("missing parent header")
