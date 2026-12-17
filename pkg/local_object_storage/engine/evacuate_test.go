@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
@@ -163,6 +164,100 @@ func TestEvacuateShard_RemovedObject(t *testing.T) {
 			require.ErrorIs(t, err, tc.err)
 		})
 	}
+}
+
+func TestEvacuateShard_RedundantCopy(t *testing.T) {
+	const gcInterval = time.Second
+
+	for _, tc := range []struct {
+		name string
+		// the other shard has the object, marked as redundant to the one that is
+		// evacuated later
+		copied bool
+		// the mark is in the metabase, not in the queue
+		persisted bool
+		moved     int
+	}{
+		{name: "queued", copied: true},
+		{name: "written to metabase", copied: true, persisted: true},
+		{name: "mark without object", moved: 1},
+		{name: "mark without object, written to metabase", persisted: true, moved: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				e := testEngineFromShardOpts(t, 2, []shard.Option{shard.WithGCRemoverSleepInterval(gcInterval)})
+
+				obj := generateObjectWithCID(cidtest.ID())
+				addr := obj.Address()
+				shards := e.sortedShards(addr.Object())
+				evacuated, other := shards[0], shards[1]
+
+				// an object of the other shard only, to see that GC removes what is marked
+				control := generateObjectWithCID(addr.Container())
+				require.NoError(t, other.Put(control, nil))
+				require.NoError(t, other.MarkGarbage(control.GetContainerID(), []oid.ID{control.GetID()}, GarbageMarkRedundant))
+
+				require.NoError(t, evacuated.Put(obj, nil))
+				if tc.copied {
+					require.NoError(t, other.Put(obj, nil))
+
+					// redundant as long as the preferred shard keeps its copy
+					moved, err := e.OptimizeShardLocation(context.Background(), addr, addr.Object(), []string{evacuated.ID().String(), other.ID().String()})
+					require.NoError(t, err)
+					require.False(t, moved)
+				} else {
+					// a mark can be late: it does not need the object
+					require.NoError(t, other.MarkGarbage(addr.Container(), []oid.ID{addr.Object()}, GarbageMarkRedundant))
+				}
+
+				if tc.persisted {
+					// a shard writes its queue when it leaves read-write mode
+					require.NoError(t, other.SetMode(mode.ReadOnly))
+					require.NoError(t, other.SetMode(mode.ReadWrite))
+				}
+
+				require.NoError(t, evacuated.SetMode(mode.ReadOnly))
+				count, err := e.Evacuate(context.Background(), []blobstor.ID{evacuated.ID()}, false, nil)
+				require.NoError(t, err)
+				require.Equal(t, tc.moved, count)
+
+				time.Sleep(2 * gcInterval)
+
+				got, err := other.Get(addr, false)
+				require.NoError(t, err)
+				require.Equal(t, obj, got)
+				_, err = other.Get(control.Address(), false)
+				require.ErrorIs(t, err, apistatus.ErrObjectNotFound)
+			})
+		})
+	}
+}
+
+func TestEvacuateShard_RedundantCopyOnReadOnlyShard(t *testing.T) {
+	e := testEngineFromShardOpts(t, 3, nil)
+
+	obj := generateObjectWithCID(cidtest.ID())
+	addr := obj.Address()
+	shards := e.sortedShards(addr.Object())
+	evacuated, marked, third := shards[0], shards[1], shards[2]
+
+	require.NoError(t, evacuated.Put(obj, nil))
+	require.NoError(t, marked.Put(obj, nil))
+	moved, err := e.OptimizeShardLocation(context.Background(), addr, addr.Object(), []string{evacuated.ID().String(), marked.ID().String()})
+	require.NoError(t, err)
+	require.False(t, moved)
+
+	// the mark is in the metabase of a shard that cannot change it
+	require.NoError(t, marked.SetMode(mode.ReadOnly))
+
+	require.NoError(t, evacuated.SetMode(mode.ReadOnly))
+	count, err := e.Evacuate(context.Background(), []blobstor.ID{evacuated.ID()}, false, nil)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+
+	got, err := third.Get(addr, false)
+	require.NoError(t, err)
+	require.Equal(t, obj, got)
 }
 
 func TestEvacuateNetwork(t *testing.T) {
