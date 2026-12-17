@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	meta "github.com/nspcc-dev/neofs-node/pkg/local_object_storage/metabase"
+	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/shard/mode"
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	cidtest "github.com/nspcc-dev/neofs-sdk-go/container/id/test"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
@@ -307,6 +309,99 @@ func TestCounters(t *testing.T) {
 		require.Equal(t, before, after)
 		_, err = db.Get(redundant.Address(), false)
 		require.NoError(t, err)
+	})
+
+	t.Run("unmark redundant", func(t *testing.T) {
+		db := newDB(t)
+		redundant := generateTypedObject(t, object.TypeRegular, 1024)
+		removed := generateTypedObject(t, object.TypeRegular, 2048)
+		removed.SetContainerID(redundant.GetContainerID())
+		cnr := redundant.GetContainerID()
+		require.NoError(t, db.Put(redundant))
+		require.NoError(t, db.Put(removed))
+		before, err := db.ObjectCounters()
+		require.NoError(t, err)
+
+		existsRedundant := func(addr oid.Address, exists, redundant bool) {
+			t.Helper()
+			e, r, err := db.ExistsRedundant(addr)
+			require.NoError(t, err)
+			require.Equal(t, exists, e)
+			require.Equal(t, redundant, r)
+		}
+
+		// no mark, no object
+		absent := oid.NewAddress(cnr, oidtest.ID())
+		existsRedundant(redundant.Address(), true, false)
+		existsRedundant(absent, false, false)
+		diff, err := db.UnmarkRedundant(redundant.Address())
+		require.NoError(t, err)
+		require.Zero(t, diff)
+		diff, err = db.UnmarkRedundant(absent)
+		require.NoError(t, err)
+		require.Zero(t, diff)
+
+		_, err = db.MarkGarbage(cnr, []oid.ID{redundant.GetID()}, meta.GarbageMarkRedundant)
+		require.NoError(t, err)
+		_, err = db.MarkGarbage(cnr, []oid.ID{removed.GetID()}, meta.GarbageMarkDefault)
+		require.NoError(t, err)
+		existsRedundant(redundant.Address(), true, true)
+		_, r, err := db.ExistsRedundant(removed.Address())
+		require.ErrorIs(t, err, apistatus.ErrObjectNotFound)
+		require.False(t, r)
+
+		// a mark does not need the object
+		_, err = db.MarkGarbage(cnr, []oid.ID{absent.Object()}, meta.GarbageMarkRedundant)
+		require.NoError(t, err)
+		existsRedundant(absent, false, true)
+		diff, err = db.UnmarkRedundant(absent)
+		require.NoError(t, err)
+		require.Equal(t, meta.CountersDiff{GC: -1}, diff)
+		existsRedundant(absent, false, false)
+
+		require.NoError(t, db.SetMode(mode.ReadOnly))
+		_, err = db.UnmarkRedundant(redundant.Address())
+		require.ErrorIs(t, err, meta.ErrReadOnlyMode)
+		require.NoError(t, db.SetMode(mode.ReadWrite))
+
+		diff, err = db.UnmarkRedundant(redundant.Address())
+		require.NoError(t, err)
+		require.Equal(t, meta.CountersDiff{GC: -1, Payload: int64(redundant.PayloadSize())}, diff)
+		existsRedundant(redundant.Address(), true, false)
+
+		// other marks stay
+		diff, err = db.UnmarkRedundant(removed.Address())
+		require.NoError(t, err)
+		require.Zero(t, diff)
+
+		bins, err := db.GetGarbage(10)
+		require.NoError(t, err)
+		require.Equal(t, []meta.TrashBin{{Container: cnr, Objects: []oid.ID{removed.GetID()}}}, bins)
+
+		after, err := db.ObjectCounters()
+		require.NoError(t, err)
+		before.GC++
+		before.Payload -= removed.PayloadSize()
+		require.Equal(t, before, after)
+
+		// nor is an object of a removed container kept
+		inRemoved := generateTypedObject(t, object.TypeRegular, 512)
+		require.NoError(t, db.Put(inRemoved))
+		_, err = db.MarkGarbage(inRemoved.GetContainerID(), []oid.ID{inRemoved.GetID()}, meta.GarbageMarkRedundant)
+		require.NoError(t, err)
+		_, err = db.InhumeContainer(inRemoved.GetContainerID())
+		require.NoError(t, err)
+		after, err = db.ObjectCounters()
+		require.NoError(t, err)
+
+		diff, err = db.UnmarkRedundant(inRemoved.Address())
+		require.NoError(t, err)
+		require.Zero(t, diff)
+
+		require.NoError(t, db.SyncCounters())
+		synced, err := db.ObjectCounters()
+		require.NoError(t, err)
+		require.Equal(t, after, synced)
 	})
 
 	t.Run("split", func(t *testing.T) {
