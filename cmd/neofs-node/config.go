@@ -651,7 +651,7 @@ func (c *cfg) bootstrapOnline() error {
 // node state which can be "maintenance" or "online".
 func (c *cfg) heartbeat() error {
 	var (
-		currentStatus = c.cfgNetmap.state.controlNetmapStatus()
+		currentStatus = c.statusToAnnounce()
 		st            *big.Int
 	)
 	switch currentStatus {
@@ -663,6 +663,20 @@ func (c *cfg) heartbeat() error {
 		return fmt.Errorf("%w: %v", errIncorrectStatus, currentStatus)
 	}
 	return c.updateNetMapState(st)
+}
+
+// statusToAnnounce tells maintenance from online by the node's own state: the
+// status kept from the network map can be behind a status command. Any other
+// kept status is returned as it is.
+func (c *cfg) statusToAnnounce() control.NetmapStatus {
+	st := c.cfgNetmap.state.controlNetmapStatus()
+	if st != control.NetmapStatus_ONLINE && st != control.NetmapStatus_MAINTENANCE {
+		return st
+	}
+	if c.isMaintenance.Load() {
+		return control.NetmapStatus_MAINTENANCE
+	}
+	return control.NetmapStatus_ONLINE
 }
 
 // needBootstrap checks if local node should be registered in network on bootup.
