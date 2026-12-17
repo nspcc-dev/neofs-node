@@ -81,7 +81,7 @@ func (r putPostInitialPlacementReplicator) HandlePostPlacement(obj *object.Objec
 	}
 
 	copies := uint32(len(nodes))
-	if pi, err := iec.GetPartInfo(*obj); err == nil && pi.Index >= 0 {
+	if _, isECPart := obj.GetECPartInfo(); isECPart {
 		copies = 1
 	}
 

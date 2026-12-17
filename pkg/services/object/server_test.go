@@ -806,13 +806,15 @@ func TestServer_Replicate(t *testing.T) {
 			par := objecttest.Object()
 			par.SetContainerID(cnr)
 			par.ResetRelations()
+			par.SetType(object.TypeRegular)
 			require.NoError(t, par.SetVerificationFields(signer))
 
 			ecObj := objecttest.Object()
 			ecObj.SetContainerID(cnr)
 			ecObj.ResetRelations()
 			ecObj.SetParent(&par)
-			ecObj.SetAttributes(object.NewAttribute(object.AttributeECRuleIndex, "1"), object.NewAttribute(object.AttributeECPartIndex, "2"))
+			ecObj.SetType(object.TypeRegular)
+			ecObj.SetECPartInfo(object.NewECPartInfo(1, 2))
 			setRandomPayload(&ecObj)
 			require.NoError(t, ecObj.SetVerificationFields(signer))
 			ecID := ecObj.GetID()
@@ -831,7 +833,7 @@ func TestServer_Replicate(t *testing.T) {
 
 			resp, err := srv.Replicate(t.Context(), req)
 			require.NoError(t, err)
-			require.EqualValues(t, 0, resp.GetStatus().GetCode())
+			require.EqualValues(t, 0, resp.GetStatus().GetCode(), resp.GetStatus().GetMessage())
 			require.Empty(t, resp.GetStatus().GetMessage())
 			require.NotNil(t, resp.GetObjectSignature())
 

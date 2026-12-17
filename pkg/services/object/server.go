@@ -2643,12 +2643,8 @@ func isECPart(o object.Object, ecRules []netmap.ECRule) bool {
 		return false
 	}
 
-	// this is the latest part of request handling, EC attributes must be valid
-	pi, err := iec.GetPartInfo(o)
-	if err != nil {
-		panic(err)
-	}
-	return pi.RuleIndex >= 0
+	_, ok := o.GetECPartInfo()
+	return ok
 }
 
 func checkStatus(st *protostatus.Status) error {

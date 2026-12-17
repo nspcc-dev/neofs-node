@@ -236,6 +236,12 @@ func lookupBinaryObjectHeader(buf []byte, cnr cid.ID, id oid.ID, key string, val
 			if value == nil && key == object.FilterExpirationTime {
 				value = strconv.AppendUint(nil, expiration, 10)
 			}
+		case protoobject.FieldHeaderECPartInfo, protoobject.FieldHeaderECPartHashes:
+			ln, n, err := iprotobuf.ParseLENField(buf[off:], num, typ)
+			if err != nil {
+				return nil, err
+			}
+			off += n + ln
 		default:
 			return nil, iprotobuf.NewUnsupportedFieldError(num, typ)
 		}

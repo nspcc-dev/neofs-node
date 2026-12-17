@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"math"
 	"slices"
-	"strings"
 	"testing"
 
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
@@ -108,10 +106,8 @@ func TestFormatValidator_Validate_EC(t *testing.T) {
 		{name: "missing parent header", err: "invalid regular EC part object: missing parent header", corruptPart: func(obj *object.Object) {
 			obj.SetParent(nil)
 		}},
-		{name: "parent with EC attribute", err: "invalid regular EC part object: parent object has prohibited EC __NEOFS__EC_FOO attribute", corruptParent: func(obj *object.Object) {
-			obj.SetAttributes(
-				object.NewAttribute("__NEOFS__EC_FOO", "any"),
-			)
+		{name: "parent with EC part info", err: "parent regular object with EC part info", corruptParent: func(obj *object.Object) {
+			obj.SetECPartInfo(object.NewECPartInfo(0, 0))
 		}, corruptPart: func(obj *object.Object) {}},
 		{name: "unknown object type", err: "unsupported object type 6", corruptPart: func(obj *object.Object) {
 			obj.SetType(6)
@@ -119,18 +115,9 @@ func TestFormatValidator_Validate_EC(t *testing.T) {
 		{name: "negative object type", err: "unsupported object type -1", corruptPart: func(obj *object.Object) {
 			obj.SetType(-1)
 		}},
-		{name: "mixed EC and non-EC attributes (non-EC first)", err: "mix of EC (__NEOFS__EC_RULE_IDX) and non-EC (foo) attributes", corruptPart: func(obj *object.Object) {
+		{name: "EC part with attribute", err: "invalid regular EC part object: non-empty attributes", corruptPart: func(obj *object.Object) {
 			obj.SetAttributes(
 				object.NewAttribute("foo", "bar"),
-				object.NewAttribute(object.AttributeECRuleIndex, "1"),
-				object.NewAttribute(object.AttributeECPartIndex, "0"),
-			)
-		}},
-		{name: "mixed EC and non-EC attributes (EC first)", err: "mix of EC (__NEOFS__EC_PART_IDX) and non-EC (foo) attributes", corruptPart: func(obj *object.Object) {
-			obj.SetAttributes(
-				object.NewAttribute(object.AttributeECPartIndex, "0"),
-				object.NewAttribute("foo", "bar"),
-				object.NewAttribute(object.AttributeECRuleIndex, "1"),
 			)
 		}},
 		{name: "proto version mismatch", err: "invalid regular EC part object: diff proto version in parent (v1.2) and part (v3.4)", corruptParent: func(obj *object.Object) {
@@ -158,48 +145,11 @@ func TestFormatValidator_Validate_EC(t *testing.T) {
 		}, corruptPart: func(obj *object.Object) {
 			obj.SetCreationEpoch(2)
 		}},
-		{name: "missing EC attributes", err: "missing EC attributes in regular object", corruptPart: func(obj *object.Object) {
-			obj.SetAttributes()
+		{name: "too big rule index", err: "invalid regular EC part object: rule index (3) overflows total number of rules in policy (3)", corruptPart: func(obj *object.Object) {
+			obj.SetECPartInfo(object.NewECPartInfo(3, 0))
 		}},
-		{name: "non-int rule index attribute", err: "invalid regular EC part object: unavailable part info: invalid index attribute __NEOFS__EC_RULE_IDX: " +
-			`strconv.Atoi: parsing "foo": invalid syntax`, corruptPart: func(obj *object.Object) {
-			obj.SetAttributes(
-				object.NewAttribute(object.AttributeECRuleIndex, "foo"),
-				object.NewAttribute(object.AttributeECPartIndex, "0"),
-			)
-		}},
-		{name: "non-int part index attribute", err: "invalid regular EC part object: unavailable part info: invalid index attribute __NEOFS__EC_PART_IDX: " +
-			`strconv.Atoi: parsing "foo": invalid syntax`, corruptPart: func(obj *object.Object) {
-			obj.SetAttributes(
-				object.NewAttribute(object.AttributeECRuleIndex, "1"),
-				object.NewAttribute(object.AttributeECPartIndex, "foo"),
-			)
-		}},
-		{name: "negative rule index attribute", err: "invalid regular EC part object: unavailable part info: invalid index attribute __NEOFS__EC_RULE_IDX: " +
-			"negative value -1", corruptPart: func(obj *object.Object) {
-			obj.SetAttributes(
-				object.NewAttribute(object.AttributeECRuleIndex, "-1"),
-				object.NewAttribute(object.AttributeECPartIndex, "0"),
-			)
-		}},
-		{name: "negative part index attribute", err: "invalid regular EC part object: unavailable part info: invalid index attribute __NEOFS__EC_PART_IDX: " +
-			"negative value -1", corruptPart: func(obj *object.Object) {
-			obj.SetAttributes(
-				object.NewAttribute(object.AttributeECRuleIndex, "1"),
-				object.NewAttribute(object.AttributeECPartIndex, "-1"),
-			)
-		}},
-		{name: "too big rule index", err: "invalid regular EC part object: rule index attribute (3) overflows total number of rules in policy (3)", corruptPart: func(obj *object.Object) {
-			obj.SetAttributes(
-				object.NewAttribute(object.AttributeECRuleIndex, "3"),
-				object.NewAttribute(object.AttributeECPartIndex, "0"),
-			)
-		}},
-		{name: "too big part index", err: "invalid regular EC part object: part index attribute (16) overflows total number of parts in policy (16)", corruptPart: func(obj *object.Object) {
-			obj.SetAttributes(
-				object.NewAttribute(object.AttributeECRuleIndex, "1"),
-				object.NewAttribute(object.AttributeECPartIndex, "16"),
-			)
+		{name: "too big part index", err: "invalid regular EC part object: part index (16) overflows total number of parts in policy (16)", corruptPart: func(obj *object.Object) {
+			obj.SetECPartInfo(object.NewECPartInfo(1, 16))
 		}},
 		{name: "wrong payload len", err: "invalid regular EC part object: wrong part payload len: expected 342, got 343, parent 4096", corruptPart: func(obj *object.Object) {
 			obj.SetPayloadSize(343)
@@ -231,12 +181,12 @@ func TestFormatValidator_Validate_EC(t *testing.T) {
 			obj.SetPayload(nil)
 			obj.AssociateDeleted(oidtest.ID())
 		})
-		require.EqualError(t, v.Validate(context.Background(), &cp, false, true), "mix of EC (__NEOFS__EC_RULE_IDX) and non-EC (__NEOFS__ASSOCIATE) attributes")
+		require.EqualError(t, v.Validate(context.Background(), &cp, false, true), "EC part object of TOMBSTONE type")
 	})
 
 	t.Run("blank", func(t *testing.T) {
 		for i := range ecParts {
-			require.EqualError(t, v.Validate(context.Background(), &ecParts[i], true, true), "blank object with EC attributes")
+			require.EqualError(t, v.Validate(context.Background(), &ecParts[i], true, true), "EC part info in blank non-parent regular object")
 		}
 
 		obj := blankValidObject(creator)
@@ -254,7 +204,7 @@ func TestFormatValidator_Validate_EC(t *testing.T) {
 			obj.SetContainerID(cnr)
 		})
 
-		require.EqualError(t, v.Validate(context.Background(), &cp, false, true), "object with EC attributes __NEOFS__EC_RULE_IDX in container without EC rules")
+		require.EqualError(t, v.Validate(context.Background(), &cp, false, true), "EC part object in container without EC rules")
 	})
 
 	t.Run("split", func(t *testing.T) {
@@ -414,26 +364,21 @@ type testMaxObjectSize uint64
 func (x testMaxObjectSize) MaxObjectSize() uint64 { return uint64(x) }
 
 func encodeHashes(t *testing.T, ecParent *object.Object, creator user.Signer, ecRules []netmap.ECRule, ruleIndex int, ruleHashes [][sha256.Size]byte) {
-	var hashes []string
-	zeroHash := hex.EncodeToString(make([]byte, sha256.Size))
+	var hashes [][sha256.Size]byte
 	for i, rule := range ecRules {
 		if i == ruleIndex {
-			for _, h := range ruleHashes {
-				hashes = append(hashes, hex.EncodeToString(h[:]))
-			}
+			hashes = append(hashes, ruleHashes...)
 			continue
 		}
 		numOfParts := rule.DataPartNum() + rule.ParityPartNum()
-		hashesStubs := make([]string, 0, numOfParts)
+		hashesStubs := make([][sha256.Size]byte, 0, numOfParts)
 		for range numOfParts {
-			hashesStubs = append(hashesStubs, zeroHash)
+			hashesStubs = append(hashesStubs, [sha256.Size]byte{})
 		}
 		hashes = slices.Concat(hashes, hashesStubs)
 	}
 
-	attrs := ecParent.Attributes()
-	attrs = append(attrs, object.NewAttribute(object.AttributeECPartHashes, strings.Join(hashes, ",")))
-	ecParent.SetAttributes(attrs...)
+	ecParent.SetECPartHashes(hashes)
 
 	require.NoError(t, ecParent.SetVerificationFields(creator))
 }

@@ -17,88 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGetPartInfo(t *testing.T) {
-	var obj object.Object
-	otherAttr := object.NewAttribute("any_attribute", "val")
-
-	obj.SetAttributes(otherAttr)
-
-	t.Run("missing", func(t *testing.T) {
-		pi, err := iec.GetPartInfo(obj)
-		require.NoError(t, err)
-		require.EqualValues(t, -1, pi.RuleIndex)
-	})
-
-	t.Run("failure", func(t *testing.T) {
-		for _, tc := range []struct {
-			name      string
-			attrs     map[string]string
-			assertErr func(t *testing.T, err error)
-		}{
-			{name: "non-int rule index",
-				attrs: map[string]string{"__NEOFS__EC_RULE_IDX": "not_an_int", "__NEOFS__EC_PART_IDX": "456"},
-				assertErr: func(t *testing.T, err error) {
-					require.ErrorContains(t, err, "invalid index attribute __NEOFS__EC_RULE_IDX: ")
-					require.ErrorContains(t, err, "invalid syntax")
-				},
-			},
-			{name: "negative rule index",
-				attrs: map[string]string{"__NEOFS__EC_RULE_IDX": "-123", "__NEOFS__EC_PART_IDX": "456"},
-				assertErr: func(t *testing.T, err error) {
-					require.EqualError(t, err, "invalid index attribute __NEOFS__EC_RULE_IDX: negative value -123")
-				},
-			},
-			{name: "non-int part index",
-				attrs: map[string]string{"__NEOFS__EC_RULE_IDX": "123", "__NEOFS__EC_PART_IDX": "not_an_int"},
-				assertErr: func(t *testing.T, err error) {
-					require.ErrorContains(t, err, "invalid index attribute __NEOFS__EC_PART_IDX: ")
-					require.ErrorContains(t, err, "invalid syntax")
-				},
-			},
-			{name: "negative part index",
-				attrs: map[string]string{"__NEOFS__EC_RULE_IDX": "123", "__NEOFS__EC_PART_IDX": "-456"},
-				assertErr: func(t *testing.T, err error) {
-					require.EqualError(t, err, "invalid index attribute __NEOFS__EC_PART_IDX: negative value -456")
-				},
-			},
-			{name: "rule index without part index",
-				attrs: map[string]string{"__NEOFS__EC_RULE_IDX": "123"},
-				assertErr: func(t *testing.T, err error) {
-					require.EqualError(t, err, "__NEOFS__EC_RULE_IDX attribute is set while __NEOFS__EC_PART_IDX is not")
-				},
-			},
-			{name: "part index without rule index",
-				attrs: map[string]string{"__NEOFS__EC_PART_IDX": "456"},
-				assertErr: func(t *testing.T, err error) {
-					require.EqualError(t, err, "__NEOFS__EC_PART_IDX attribute is set while __NEOFS__EC_RULE_IDX is not")
-				},
-			},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				attrs := make([]object.Attribute, 0, len(tc.attrs)/2)
-				for k, v := range tc.attrs {
-					attrs = append(attrs, object.NewAttribute(k, v))
-				}
-
-				obj.SetAttributes(append([]object.Attribute{otherAttr}, attrs...)...)
-
-				_, err := iec.GetPartInfo(obj)
-				tc.assertErr(t, err)
-			})
-		}
-	})
-
-	obj.SetAttributes(
-		otherAttr,
-		object.NewAttribute("__NEOFS__EC_RULE_IDX", "123"),
-		object.NewAttribute("__NEOFS__EC_PART_IDX", "456"),
-	)
-
-	pi, err := iec.GetPartInfo(obj)
-	require.NoError(t, err)
-	require.Equal(t, iec.PartInfo{RuleIndex: 123, Index: 456}, pi)
-}
-
 func TestFormObjectForECPart(t *testing.T) {
 	ver := version.Current()
 	st := sessiontest.Object()
@@ -143,11 +61,10 @@ func TestFormObjectForECPart(t *testing.T) {
 	_, ok = obj.PayloadHomomorphicHash() //nolint:staticcheck // this is a test
 	require.False(t, ok)
 
-	require.Len(t, obj.Attributes(), 2)
-
-	pi, err := iec.GetPartInfo(obj)
-	require.NoError(t, err)
-	require.Equal(t, partInfo, pi)
+	gotPartInfo, ok := obj.GetECPartInfo()
+	require.True(t, ok)
+	require.EqualValues(t, partInfo.RuleIndex, gotPartInfo.RuleIndex())
+	require.EqualValues(t, partInfo.Index, gotPartInfo.PartIndex())
 }
 
 func TestFormObjectForECPartWithHash(t *testing.T) {
@@ -169,9 +86,10 @@ func TestFormObjectForECPartWithHash(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, checksum.NewSHA256(hash), pcs)
 
-	pi, err := iec.GetPartInfo(obj)
-	require.NoError(t, err)
-	require.Equal(t, partInfo, pi)
+	gotPartInfo, ok := obj.GetECPartInfo()
+	require.True(t, ok)
+	require.EqualValues(t, partInfo.RuleIndex, gotPartInfo.RuleIndex())
+	require.EqualValues(t, partInfo.Index, gotPartInfo.PartIndex())
 
 	// With the real hash, the result is the same as with calculation.
 	obj, err = iec.FormObjectForECPartWithHash(signer, parent, part, sha256.Sum256(part), partInfo)
@@ -253,27 +171,4 @@ func TestDecodePartInfoFromAttributes(t *testing.T) {
 	pi, err := iec.DecodePartInfoFromAttributes("12", "34")
 	require.NoError(t, err)
 	require.Equal(t, iec.PartInfo{RuleIndex: 12, Index: 34}, pi)
-}
-
-func TestObjectWithAttributes(t *testing.T) {
-	var obj object.Object
-	require.False(t, iec.ObjectWithAttributes(obj))
-
-	otherAttrs := []object.Attribute{
-		object.NewAttribute("k1", "v1"),
-		object.NewAttribute("k2", "v2"),
-		object.NewAttribute("__NEOFS__EXPIRATION_EPOCH", "123"),
-	}
-
-	obj.SetAttributes(otherAttrs...)
-	require.False(t, iec.ObjectWithAttributes(obj))
-
-	for _, attr := range []string{
-		object.AttributeECPartIndex,
-		object.AttributeECRuleIndex,
-		"__NEOFS__EC_any",
-	} {
-		obj.SetAttributes(append(otherAttrs, object.NewAttribute(attr, "any"))...)
-		require.True(t, iec.ObjectWithAttributes(obj), attr)
-	}
 }

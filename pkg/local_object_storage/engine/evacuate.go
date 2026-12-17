@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/nspcc-dev/hrw/v2"
-	iec "github.com/nspcc-dev/neofs-node/internal/ec"
 	ierrors "github.com/nspcc-dev/neofs-node/internal/errors"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
 	meta "github.com/nspcc-dev/neofs-node/pkg/local_object_storage/metabase"
@@ -107,7 +106,7 @@ mainLoop:
 					return count, err
 				}
 
-				if iec.ObjectWithAttributes(*obj) {
+				if _, isECPart := obj.GetECPartInfo(); isECPart {
 					addrHash = hrwOIDWrapper(obj.GetParentID())
 				} else {
 					addrHash = hrwOIDWrapper(addr.Object())

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	iec "github.com/nspcc-dev/neofs-node/internal/ec"
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
@@ -100,7 +99,11 @@ func (v *Verifier) verifyMember(ctx context.Context, cnr cid.ID, member oid.ID) 
 			return fmt.Errorf("verify V1 split: %w", err)
 		}
 	} else {
-		if iec.ObjectWithAttributes(*header) {
+		isEC := len(header.ECPartHashes()) > 0
+		if !isEC {
+			_, isEC = header.GetECPartInfo()
+		}
+		if isEC {
 			return errors.New("object has EC attributes")
 		}
 

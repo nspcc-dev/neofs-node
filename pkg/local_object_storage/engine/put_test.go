@@ -560,7 +560,7 @@ func TestShard_InitPut(t *testing.T) {
 	t.Run("EC sorting", func(t *testing.T) {
 		hdr := hdr
 		hdr.SetParentID(oidtest.ID())
-		addAttribute(&hdr, object.AttributeECPrefix+"any", "value")
+		hdr.SetECPartInfo(object.NewECPartInfo(1, 2)) // any
 
 		s := New()
 
