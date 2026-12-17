@@ -28,6 +28,7 @@ Changelog for NeoFS Node
 - `neofs_node_object_*_req_count_success` metrics counted requests refused in maintenance, expired requests and failed or incomplete PUT and SEARCH requests as successful (#4412)
 - SN that the network map had in maintenance served object requests after a restart (#4412)
 - SN's heartbeat could undo `neofs-cli control set-status` given shortly before an epoch change, and `--status maintenance` could be ignored shortly after `--status online` (#4412)
+- `neofs-adm fschain update-contracts` did not require `--contracts` and failed to load FS-chain-only contract bundles (#4430)
 
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)
@@ -38,6 +39,7 @@ Changelog for NeoFS Node
 ### Removed
 - SN's `object.delete.tombstone_lifetime` config value support (#4409)
 - Direct `github.com/klauspost/compress` dependency (#4429)
+- `neofs-adm config init` command (#4430)
 
 ### Updated
 

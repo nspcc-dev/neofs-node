@@ -1,11 +1,11 @@
 package fschain
 
 import (
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/nspcc-dev/neo-go/pkg/core/transaction"
+	"github.com/nspcc-dev/neo-go/pkg/rpcclient"
 	"github.com/nspcc-dev/neo-go/pkg/rpcclient/actor"
 	"github.com/nspcc-dev/neo-go/pkg/rpcclient/invoker"
 	"github.com/nspcc-dev/neo-go/pkg/smartcontract/trigger"
@@ -25,19 +25,23 @@ type cache struct {
 	nnsContract *nns.ContractReader
 }
 
+type hashVUBPair struct {
+	hash util.Uint256
+	vub  uint32
+}
+
 type initializeContext struct {
-	clientContext
 	cache
+	Client          *rpcclient.Client
+	CommitteeAct    *actor.Actor     // committee actor with the Global witness scope
+	ReadOnlyInvoker *invoker.Invoker // R/O contract invoker, does not contain any signer
+	SentTxs         []hashVUBPair
 	// CommitteeAcc is used for retrieving the committee address and the verification script.
 	CommitteeAcc *wallet.Account
 	// ConsensusAcc is used for retrieving the committee address and the verification script.
 	ConsensusAcc *wallet.Account
 	Wallets      []*wallet.Wallet
-	// Accounts contains simple signature accounts in the same order as in Wallets.
-	Accounts     []*wallet.Account
-	Contracts    map[string]*contractState
 	Command      *cobra.Command
-	ContractPath string
 }
 
 func newInitializeContext(cmd *cobra.Command, v *viper.Viper) (*initializeContext, error) {
@@ -62,62 +66,52 @@ func newInitializeContext(cmd *cobra.Command, v *viper.Viper) (*initializeContex
 		return nil, fmt.Errorf("can't find consensus account: %w", err)
 	}
 
-	var ctrPath string
-	if cmd.Name() == "init" {
-		if viper.GetInt64(epochDurationInitFlag) <= 0 {
-			return nil, errors.New("epoch duration must be positive")
-		}
-
-		if viper.GetInt64(maxObjectSizeInitFlag) <= 0 {
-			return nil, errors.New("max object size must be positive")
-		}
-	}
-
-	needContracts := cmd.Name() == "update-contracts" || cmd.Name() == "init"
-	if needContracts {
-		ctrPath, err = cmd.Flags().GetString(contractsInitFlag)
-		if err != nil {
-			return nil, fmt.Errorf("invalid contracts path: %w", err)
-		}
-	}
-
-	accounts := make([]*wallet.Account, len(wallets))
-	for i, w := range wallets {
-		acc, err := n3util.GetWalletAccount(w, singleAccountName)
-		if err != nil {
-			return nil, fmt.Errorf("wallet %s is invalid (no single account): %w", w.Path(), err)
-		}
-		accounts[i] = acc
-	}
-
-	initCtx := &initializeContext{
-		ConsensusAcc: consensusAcc,
-		CommitteeAcc: committeeAcc,
-		Wallets:      wallets,
-		Accounts:     accounts,
-		Command:      cmd,
-		Contracts:    make(map[string]*contractState),
-		ContractPath: ctrPath,
-	}
-
-	if needContracts {
-		err := initCtx.readContracts(fullContractList)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	cliCtx, err := defaultClientContext(c, committeeAcc)
+	commAct, err := actor.New(c, []actor.SignerAccount{{
+		Signer: transaction.Signer{
+			Account: committeeAcc.Contract.ScriptHash(),
+			Scopes:  transaction.Global, // Used for test invocations only, safe to be this way.
+		},
+		Account: committeeAcc,
+	}})
 	if err != nil {
 		return nil, fmt.Errorf("client context: %w", err)
 	}
-	initCtx.clientContext = *cliCtx
 
-	return initCtx, nil
+	return &initializeContext{
+		Client:          c,
+		CommitteeAct:    commAct,
+		ReadOnlyInvoker: invoker.New(c, nil),
+		ConsensusAcc:    consensusAcc,
+		CommitteeAcc:    committeeAcc,
+		Wallets:         wallets,
+		Command:         cmd,
+	}, nil
 }
 
 func (c *initializeContext) awaitTx() error {
-	return c.clientContext.awaitTx(c.Command)
+	if len(c.SentTxs) == 0 {
+		return nil
+	}
+
+	err := awaitTx(c.Command, c.Client, c.SentTxs)
+	c.SentTxs = c.SentTxs[:0]
+
+	return err
+}
+
+func (c *initializeContext) sendTx(tx *transaction.Transaction) error {
+	h, err := c.Client.SendRawTransaction(tx)
+	if err != nil {
+		return err
+	}
+
+	if h != tx.Hash() {
+		return fmt.Errorf("sent and actual tx hashes mismatch:\n\tsent: %v\n\tactual: %v", tx.Hash().StringLE(), h.StringLE())
+	}
+
+	c.SentTxs = append(c.SentTxs, hashVUBPair{hash: h, vub: tx.ValidUntilBlock})
+
+	return nil
 }
 
 func (c *initializeContext) nnsReader() (util.Uint160, *nns.ContractReader, error) {
@@ -147,51 +141,17 @@ func (c *initializeContext) getSigner(fancyScope bool, acc *wallet.Account) tran
 		return *signer
 	}
 
-	balanceHash, err := nnsReader.ResolveFSContract(nns.NameBalance)
-	if err != nil && c.Contracts[balanceContract] != nil {
-		balanceHash = c.Contracts[balanceContract].Hash
-	}
-	cntHash, err := nnsReader.ResolveFSContract(nns.NameContainer)
-	if err != nil && c.Contracts[containerContract] != nil {
-		cntHash = c.Contracts[containerContract].Hash
-	}
-	netmapHash, err := nnsReader.ResolveFSContract(nns.NameNetmap)
-	if err != nil && c.Contracts[netmapContract] != nil {
-		netmapHash = c.Contracts[netmapContract].Hash
-	}
+	balanceHash, _ := nnsReader.ResolveFSContract(nns.NameBalance)
+	cntHash, _ := nnsReader.ResolveFSContract(nns.NameContainer)
+	netmapHash, _ := nnsReader.ResolveFSContract(nns.NameNetmap)
 
 	signer = morphClient.GetUniversalSignerScope(nnsHash, balanceHash, cntHash, netmapHash)
-	// Deploy-only rules.
-	signer.Rules = append(signer.Rules, transaction.WitnessRule{
-		Action: transaction.WitnessAllow,
-		Condition: &transaction.ConditionAnd{
-			(*transaction.ConditionCalledByContract)(&balanceHash),
-			(*transaction.ConditionScriptHash)(&netmapHash),
-		}}, transaction.WitnessRule{
-		Action: transaction.WitnessAllow,
-		Condition: &transaction.ConditionAnd{
-			(*transaction.ConditionCalledByContract)(&cntHash),
-			(*transaction.ConditionScriptHash)(&netmapHash),
-		}},
-	)
-
 	signer.Account = acc.Contract.ScriptHash()
 
 	return *signer
 }
 
-func (c *clientContext) awaitTx(cmd *cobra.Command) error {
-	if len(c.SentTxs) == 0 {
-		return nil
-	}
-
-	err := awaitTx(cmd, c.Client, c.SentTxs)
-	c.SentTxs = c.SentTxs[:0]
-
-	return err
-}
-
-func awaitTx(cmd *cobra.Command, c Client, txs []hashVUBPair) error {
+func awaitTx(cmd *cobra.Command, c *rpcclient.Client, txs []hashVUBPair) error {
 	cmd.Println("Waiting for transactions to persist...")
 
 	const pollInterval = time.Second
@@ -301,5 +261,5 @@ func (c *initializeContext) sendMultiTx(script []byte, fancyScope bool, withCons
 		}
 	}
 
-	return c.sendTx(tx, c.Command, false)
+	return c.sendTx(tx)
 }

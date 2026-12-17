@@ -20,7 +20,20 @@ import (
 	"github.com/spf13/viper"
 )
 
-const forceConfigSet = "force"
+const (
+	forceConfigSet = "force"
+
+	netmapEpochKey                = "EpochDuration"
+	netmapMaxObjectSizeKey        = "MaxObjectSize"
+	netmapContainerFeeKey         = "ContainerFee"
+	netmapContainerAliasFeeKey    = "ContainerAliasFee"
+	netmapAccessBoxFeeKey         = "AccessBoxFee"
+	netmapEigenTrustIterationsKey = "EigenTrustIterations"
+	netmapEigenTrustAlphaKey      = "EigenTrustAlpha"
+	netmapBasicIncomeRateKey      = "BasicIncomeRate"
+	netmapWithdrawFeeKey          = "WithdrawFee"
+	netmapTombstoneLifetimeKey    = "TombstoneLifetime"
+)
 
 var setConfigKnownArgs = []string{
 	netmapAccessBoxFeeKey + "=",

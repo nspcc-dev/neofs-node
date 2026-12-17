@@ -4,7 +4,6 @@ import (
 	"os"
 
 	"github.com/nspcc-dev/neofs-node/cmd/internal/cmdflags"
-	"github.com/nspcc-dev/neofs-node/cmd/neofs-adm/internal/modules/config"
 	"github.com/nspcc-dev/neofs-node/cmd/neofs-adm/internal/modules/fschain"
 	"github.com/nspcc-dev/neofs-node/cmd/neofs-adm/internal/modules/mainchain"
 	"github.com/nspcc-dev/neofs-node/cmd/neofs-adm/internal/modules/storagecfg"
@@ -40,7 +39,6 @@ func init() {
 	rootCmd.PersistentFlags().StringP(configFlag, "c", "", "Config file")
 	rootCmd.Flags().Bool("version", false, "Application version")
 
-	rootCmd.AddCommand(config.RootCmd)
 	rootCmd.AddCommand(fschain.RootCmd)
 	rootCmd.AddCommand(mainchain.RootCmd)
 	rootCmd.AddCommand(storagecfg.RootCmd)
