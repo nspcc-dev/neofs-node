@@ -258,6 +258,58 @@ func TestShard_Redundant(t *testing.T) {
 		})
 	})
 
+	t.Run("unmark waits for GC and GC for it", func(t *testing.T) {
+		sh, obj := queued(t, false)
+
+		locked := true
+		sh.removalMtx.Lock()
+		unlock := func() {
+			if locked {
+				locked = false
+				sh.removalMtx.Unlock()
+			}
+		}
+		defer unlock() // a failed test must not keep the shard from closing
+
+		started := make(chan struct{}, 2)
+		gcDone := make(chan struct{})
+		go func() {
+			started <- struct{}{}
+			sh.removeGarbage()
+			close(gcDone)
+		}()
+		unmarked := make(chan error, 1)
+		go func() {
+			started <- struct{}{}
+			_, err := sh.UnmarkRedundant(obj.Address())
+			unmarked <- err
+		}()
+		<-started
+		<-started
+
+		select {
+		case <-gcDone:
+			t.Fatal("GC removed garbage meanwhile")
+		case err := <-unmarked:
+			t.Fatalf("mark cancelled meanwhile: %v", err)
+		case <-time.After(100 * time.Millisecond):
+		}
+		_, err := sh.Get(obj.Address(), false)
+		require.NoError(t, err)
+
+		unlock()
+		for range 2 {
+			select {
+			case <-gcDone:
+				gcDone = nil
+			case err := <-unmarked:
+				require.NoError(t, err)
+			case <-time.After(10 * time.Second):
+				t.Fatal("GC or the cancellation did not finish")
+			}
+		}
+	})
+
 	t.Run("flush", func(t *testing.T) {
 		for _, batchSize := range []int{0, 1} {
 			name := "disabled GC"

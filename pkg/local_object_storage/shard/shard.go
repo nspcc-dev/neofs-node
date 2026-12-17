@@ -29,6 +29,9 @@ type Shard struct {
 	gc *gc
 
 	redundant redundantQueue
+	// removalMtx is held by GC while it removes garbage, see
+	// [Shard.UnmarkRedundant].
+	removalMtx sync.Mutex
 
 	writeCache writecache.Cache
 

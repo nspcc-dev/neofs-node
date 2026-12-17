@@ -140,6 +140,9 @@ func (s *Shard) removeGarbage() {
 		return
 	}
 
+	s.removalMtx.Lock()
+	defer s.removalMtx.Unlock()
+
 	for _, bin := range s.redundant.batch(s.rmBatchSize) {
 		if err := s.deleteObjs(bin.Container, bin.Objects); err != nil {
 			s.log.Warn("can't delete redundant objects", zap.Error(err))

@@ -111,6 +111,11 @@ func (s *Shard) flushRedundant() error {
 // other kinds and the marks of a parent stay. A shard that cannot remove the
 // mark returns an error: one in read-only mode with the mark in its metabase,
 // or one without a metabase.
+//
+// A GC pass that is removing garbage is waited for: it has selected its
+// objects before and removes them whether their mark is cancelled or not. So a
+// copy that is reported after the call is not removed for a mark that was
+// there before it.
 func (s *Shard) UnmarkRedundant(addr oid.Address) (bool, error) {
 	s.m.RLock()
 	defer s.m.RUnlock()
@@ -118,6 +123,9 @@ func (s *Shard) UnmarkRedundant(addr oid.Address) (bool, error) {
 	if s.info.Mode.NoMetabase() {
 		return false, ErrDegradedMode
 	}
+
+	s.removalMtx.Lock()
+	defer s.removalMtx.Unlock()
 
 	s.redundant.remove(addr.Container(), []oid.ID{addr.Object()})
 
