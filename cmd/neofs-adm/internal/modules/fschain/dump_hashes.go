@@ -28,6 +28,26 @@ import (
 // maxAlphabetSize limits the loop over alphabet names below.
 const maxAlphabetSize = 255
 
+const (
+	nnsContract        = "nns"
+	accessBoxContract  = "accessbox"
+	alphabetContract   = "alphabet"
+	balanceContract    = "balance"
+	containerContract  = "container"
+	netmapContract     = "netmap"
+	proxyContract      = "proxy"
+	reputationContract = "reputation"
+)
+
+var contractList = []string{
+	netmapContract,
+	balanceContract,
+	containerContract,
+	proxyContract,
+	reputationContract,
+	accessBoxContract,
+}
+
 type contractDumpInfo struct {
 	hash       util.Uint160
 	name       string
