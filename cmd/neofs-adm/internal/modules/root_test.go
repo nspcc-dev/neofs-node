@@ -78,3 +78,9 @@ func TestRequiredSliceFlags(t *testing.T) {
 		})
 	}
 }
+
+func TestNoConfigSubcommand(t *testing.T) {
+	for _, cmd := range rootCmd.Commands() {
+		require.NotEqual(t, "config", cmd.Name())
+	}
+}
