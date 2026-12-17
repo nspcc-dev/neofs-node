@@ -41,6 +41,7 @@ Changelog for NeoFS Node
 ### Removed
 - SN's `object.delete.tombstone_lifetime` config value support (#4409)
 - Direct `github.com/klauspost/compress` dependency (#4429)
+- `neofs-adm config init` command (#4430)
 
 ### Updated
 - `github.com/nspcc-dev/neofs-sdk-go` module to `v1.0.0-rc.25.0.20261217122824-4ae44c10eb76` (#4446)
