@@ -63,13 +63,17 @@ func (exec *execCtx) streamChildrenPipelined(at func(i int) (oid.ID, *object.Ran
 		ring = ring[:launched]
 	}
 
-	buf := bufferPool.Get()
-	defer bufferPool.Put(buf)
 	dst := exec.prm.objWriter
+	var buf []byte
+	if _, _, ok := asChunkStreamWriter(dst); !ok {
+		poolBuf := bufferPool.Get()
+		defer bufferPool.Put(poolBuf)
+		buf = *poolBuf.(*[]byte)
+	}
 
 	result := statusError{status: statusOK}
 	for i := 0; i < launched; i++ {
-		if se := exec.streamChildSlot(ring[i%len(ring)], dst, *buf.(*[]byte), checkHdr); se.status != statusOK {
+		if se := exec.streamChildSlot(ring[i%len(ring)], dst, buf, checkHdr); se.status != statusOK {
 			result = se
 			break
 		}

@@ -36,6 +36,7 @@ Changelog for NeoFS Node
 - Tombstone lifetime is now 1 week by default (#2248)
 - SN no longer verifies request signatures of payload chunks of objects that are PUT with their signature (#4440)
 - Aligned object GET and ReplicateV2 stream chunk size to 254 KiB (#4441)
+- Streamed split and EC object GET payload chunks directly into pooled gRPC response buffers (#4443)
 
 ### Removed
 - SN's `object.delete.tombstone_lifetime` config value support (#4409)
