@@ -172,14 +172,15 @@ func readEmbeddedContracts(deployPrm *deploy.Prm) error {
 	}
 
 	mRequired := map[string]*deploy.CommonDeployPrm{
-		"NameService":        &deployPrm.NNS.Common,
-		"NeoFS Alphabet":     &deployPrm.AlphabetContract.Common,
-		"NeoFS Balance":      &deployPrm.BalanceContract.Common,
-		"NeoFS Container":    &deployPrm.ContainerContract.Common,
-		"NeoFS Netmap":       &deployPrm.NetmapContract.Common,
-		"NeoFS Notary Proxy": &deployPrm.ProxyContract.Common,
-		"NeoFS Reputation":   &deployPrm.ReputationContract.Common,
-		"NeoFS Access Box":   &deployPrm.AccessBoxContract.Common,
+		"NameService":          &deployPrm.NNS.Common,
+		"NeoFS Alphabet":       &deployPrm.AlphabetContract.Common,
+		"NeoFS Balance":        &deployPrm.BalanceContract.Common,
+		"NeoFS Container":      &deployPrm.ContainerContract.Common,
+		"NeoFS Netmap":         &deployPrm.NetmapContract.Common,
+		"NeoFS Notary Proxy":   &deployPrm.ProxyContract.Common,
+		"NeoFS Reputation":     &deployPrm.ReputationContract.Common,
+		"NeoFS Access Box":     &deployPrm.AccessBoxContract.Common,
+		"NeoFS Secret Sharing": &deployPrm.SecretSharingContract,
 	}
 
 	for i := range cs {

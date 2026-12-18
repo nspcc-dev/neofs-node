@@ -135,6 +135,11 @@ control:
   grpc:
     endpoint: localhost:8090  # Local-only endpoint (disabled by default; see docs/control-service.md)
 
+# Participate in distributed key generation and respond to authorized secret
+# recovery requests with partial decryptions on the FS chain. Disabled by default.
+secret_sharing:
+  enabled: true
+
 node:
   persistent_state:
     path: .neofs-ir-state # Path to application state file
