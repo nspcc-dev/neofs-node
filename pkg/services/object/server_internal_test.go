@@ -293,7 +293,7 @@ func TestFirstPartRequestCacheOnCancellation(t *testing.T) {
 			wantPreserved := *preserved
 			defer defaultGRPCBufferPool.Put(wantPreserved)
 
-			_, _, _, _, err := x.CopyECParentHeaderAndPayloadFromRemoteFirstPart(ctx, firstPartTestClient{conn: conn, needSign: tc.needSign}, 0)
+			_, _, err := x.CopyECParentHeaderAndPayloadFromRemoteFirstPart(ctx, firstPartTestClient{conn: conn, needSign: tc.needSign}, 0, nil)
 			require.ErrorIs(t, err, context.Canceled)
 			require.Nil(t, *released)
 			require.Same(t, wantPreserved, *preserved)

@@ -76,9 +76,16 @@ type GetECRequestTransport interface {
 	// CopyECParentHeaderAndPayloadFromRemoteFirstPart sends parent header and part
 	// payload to the client, and returns:
 	//  - flag whether parent header was copied or not;
-	//  - payload length of original requested object in bytes;
-	//  - payload length of part object in bytes;
-	//  - number of part's payload bytes copied.
+	//  - number of part's payload bytes copied;
+	//  - error, if any.
+	//
+	// Once the part header is parsed and validated, and before anything is written
+	// to the client, CopyECParentHeaderAndPayloadFromRemoteFirstPart calls
+	// interceptLens (if non-nil) with the part and parent payload lengths. Either
+	// length may be zero (e.g. for an empty object or omitted protobuf fields). If
+	// interceptLens returns a non-nil error, copying aborts before writing to the
+	// client and that error is returned. interceptLens is called at most once per
+	// call.
 	//
 	// If response stream fails, [ErrResponseStreamFailure] is returned.
 	//
@@ -98,9 +105,9 @@ type GetECRequestTransport interface {
 	//
 	// Once CopyECParentHeaderAndPayloadFromRemoteFirstPart returns an error or set
 	// copied header flag, it's no longer called.
-	CopyECParentHeaderAndPayloadFromRemoteFirstPart(ctx context.Context, conn clientcore.MultiAddressClient, ruleIdx int) (bool, uint64, uint64, uint64, error)
+	CopyECParentHeaderAndPayloadFromRemoteFirstPart(ctx context.Context, conn clientcore.MultiAddressClient, ruleIdx int, interceptLens func(gotPartPldLen uint64, gotParentPldLen uint64) error) (bool, uint64, error)
 	// CopyECParentHeaderAndPayloadFromLocalFirstPart works like CopyECParentHeaderAndPayloadFromRemoteFirstPart but locally.
-	CopyECParentHeaderAndPayloadFromLocalFirstPart(ctx context.Context, storage *engine.StorageEngine, ruleIdx int) (bool, uint64, uint64, uint64, error)
+	CopyECParentHeaderAndPayloadFromLocalFirstPart(ctx context.Context, storage *engine.StorageEngine, ruleIdx int, interceptLens func(gotPartPldLen uint64, gotParentPldLen uint64) error) (bool, uint64, error)
 	// CopyRemoteECPartRange requests specified payload range of originally
 	// requested object's EC part identified by partInfo pair from remote storage
 	// node using conn to it. If succeeded, CopyRemoteECPartRange sends with payload
