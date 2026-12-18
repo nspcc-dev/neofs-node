@@ -169,6 +169,147 @@ func TestShard_Redundant(t *testing.T) {
 		})
 	})
 
+	t.Run("unmark", func(t *testing.T) {
+		for _, persisted := range []bool{false, true} {
+			name := "queued"
+			if persisted {
+				name = "written to metabase"
+			}
+			t.Run(name, func(t *testing.T) {
+				sh, obj := queued(t, false)
+				other := generateTypedObject(obj.GetContainerID(), object.TypeRegular)
+				require.NoError(t, sh.Put(other, nil))
+				require.NoError(t, sh.MarkGarbage(other.GetContainerID(), []oid.ID{other.GetID()}, meta.GarbageMarkRedundant))
+				plain := generateTypedObject(obj.GetContainerID(), object.TypeRegular)
+				require.NoError(t, sh.Put(plain, nil))
+				absent := oid.NewAddress(obj.GetContainerID(), oidtest.ID())
+				require.NoError(t, sh.MarkGarbage(absent.Container(), []oid.ID{absent.Object()}, meta.GarbageMarkRedundant))
+				before, err := sh.metaBase.ObjectCounters()
+				require.NoError(t, err)
+
+				if persisted {
+					// the queue is written when the shard leaves read-write mode
+					require.NoError(t, sh.SetMode(mode.ReadOnly))
+					require.Empty(t, sh.redundant.pending)
+					before, err = sh.metaBase.ObjectCounters()
+					require.NoError(t, err)
+
+					// a read-only shard cannot cancel the mark, and it has no need to
+					// without one
+					_, err = sh.UnmarkRedundant(obj.Address())
+					require.ErrorIs(t, err, ErrReadOnlyMode)
+					_, err = sh.UnmarkRedundant(absent)
+					require.ErrorIs(t, err, ErrReadOnlyMode)
+					exists, err := sh.UnmarkRedundant(plain.Address())
+					require.NoError(t, err)
+					require.True(t, exists)
+
+					require.NoError(t, sh.SetMode(mode.ReadWrite))
+				}
+
+				exists, err := sh.UnmarkRedundant(obj.Address())
+				require.NoError(t, err)
+				require.True(t, exists)
+				// an object without a mark, and a mark without an object
+				exists, err = sh.UnmarkRedundant(plain.Address())
+				require.NoError(t, err)
+				require.True(t, exists)
+				exists, err = sh.UnmarkRedundant(absent)
+				require.NoError(t, err)
+				require.False(t, exists)
+
+				sh.removeGarbage()
+
+				_, err = sh.Get(obj.Address(), false)
+				require.NoError(t, err)
+				_, err = sh.Get(plain.Address(), false)
+				require.NoError(t, err)
+				_, err = sh.Get(other.Address(), false)
+				require.ErrorIs(t, err, apistatus.ErrObjectNotFound)
+
+				after, err := sh.metaBase.ObjectCounters()
+				require.NoError(t, err)
+				if persisted {
+					// the marks had taken the payload of both objects and counted three
+					// pieces of garbage, one for the object that is not there
+					before.Payload += obj.PayloadSize()
+					before.GC -= 3
+				} else {
+					before.Payload -= other.PayloadSize()
+				}
+				before.Phy--
+				before.Root--
+				require.Equal(t, before, after)
+			})
+		}
+
+		t.Run("removed object", func(t *testing.T) {
+			sh, obj := queued(t, false)
+			require.NoError(t, sh.MarkGarbage(obj.GetContainerID(), []oid.ID{obj.GetID()}, meta.GarbageMarkDefault))
+			_, err := sh.UnmarkRedundant(obj.Address())
+			require.ErrorIs(t, err, apistatus.ErrObjectNotFound)
+		})
+
+		t.Run("without metabase", func(t *testing.T) {
+			sh, obj := queued(t, false)
+			require.NoError(t, sh.SetMode(mode.Degraded))
+			_, err := sh.UnmarkRedundant(obj.Address())
+			require.ErrorIs(t, err, ErrDegradedMode)
+		})
+	})
+
+	t.Run("unmark waits for GC and GC for it", func(t *testing.T) {
+		sh, obj := queued(t, false)
+
+		locked := true
+		sh.removalMtx.Lock()
+		unlock := func() {
+			if locked {
+				locked = false
+				sh.removalMtx.Unlock()
+			}
+		}
+		defer unlock() // a failed test must not keep the shard from closing
+
+		started := make(chan struct{}, 2)
+		gcDone := make(chan struct{})
+		go func() {
+			started <- struct{}{}
+			sh.removeGarbage()
+			close(gcDone)
+		}()
+		unmarked := make(chan error, 1)
+		go func() {
+			started <- struct{}{}
+			_, err := sh.UnmarkRedundant(obj.Address())
+			unmarked <- err
+		}()
+		<-started
+		<-started
+
+		select {
+		case <-gcDone:
+			t.Fatal("GC removed garbage meanwhile")
+		case err := <-unmarked:
+			t.Fatalf("mark cancelled meanwhile: %v", err)
+		case <-time.After(100 * time.Millisecond):
+		}
+		_, err := sh.Get(obj.Address(), false)
+		require.NoError(t, err)
+
+		unlock()
+		for range 2 {
+			select {
+			case <-gcDone:
+				gcDone = nil
+			case err := <-unmarked:
+				require.NoError(t, err)
+			case <-time.After(10 * time.Second):
+				t.Fatal("GC or the cancellation did not finish")
+			}
+		}
+	})
+
 	t.Run("flush", func(t *testing.T) {
 		for _, batchSize := range []int{0, 1} {
 			name := "disabled GC"

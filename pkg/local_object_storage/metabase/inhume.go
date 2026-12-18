@@ -103,6 +103,61 @@ func (db *DB) MarkGarbage(cnr cid.ID, addrs []oid.ID, mark GarbageMark) (Contain
 	return counterDiff, err
 }
 
+// UnmarkRedundant removes the [GarbageMarkRedundant] mark of the object itself,
+// so that GC does not remove it for this mark. Marks of other kinds, of its
+// parent and of a removed container are left as they are. Returns the counters
+// that have changed: one piece of garbage less, and the payload of an available
+// physical object.
+//
+// What [DB.GetGarbage] has returned already is not taken back.
+func (db *DB) UnmarkRedundant(addr oid.Address) (CountersDiff, error) {
+	db.modeMtx.RLock()
+	defer db.modeMtx.RUnlock()
+
+	if db.mode.NoMetabase() {
+		return CountersDiff{}, ErrDegradedMode
+	} else if db.mode.ReadOnly() {
+		return CountersDiff{}, ErrReadOnlyMode
+	}
+
+	var (
+		diff      CountersDiff
+		id        = addr.Object()
+		garbKey   = mkGarbageKey(id)
+		currEpoch = db.epochState.CurrentEpoch()
+	)
+	err := db.boltDB.Update(func(tx *bbolt.Tx) error {
+		metaBucket := tx.Bucket(metaBucketKey(addr.Container()))
+		if metaBucket == nil || !bytes.Equal(metaBucket.Get(garbKey), redundantGarbageMark) {
+			return nil
+		}
+		metaCursor := metaBucket.Cursor()
+		if containerMarkedGC(metaCursor) {
+			return nil
+		}
+
+		if err := metaBucket.Delete(garbKey); err != nil {
+			return err
+		}
+
+		// a mark takes the payload of an available physical object out of the
+		// counter, see markGarbageInContainer
+		diff.GC = -1
+		if obj, err := get(metaCursor, addr, false, true, currEpoch, 0); err == nil {
+			if inGarbage(metaCursor, id) == statusAvailable && string(getObjAttribute(metaCursor, id, object.FilterPhysical)) == binPropMarker {
+				diff.Payload = int64(obj.PayloadSize())
+			}
+		}
+
+		return applyDiff(metaBucket, diff)
+	})
+	if err != nil {
+		return CountersDiff{}, err
+	}
+
+	return diff, nil
+}
+
 func markGarbageInContainer(metaCursor *bbolt.Cursor, cnr cid.ID, objs []oid.ID, currEpoch uint64, mark GarbageMark) (ContainerGarbageDiff, error) {
 	var (
 		addr       oid.Address
