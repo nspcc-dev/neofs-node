@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"errors"
 	"maps"
 	"testing"
 
@@ -144,9 +145,30 @@ func TestSetNetmapStatus_FailedOnlineAfterOfflineCommand(t *testing.T) {
 
 	err := c.SetNetmapStatus(control.NetmapStatus_ONLINE)
 	require.ErrorIs(t, err, client.ErrConnectionLost)
+	require.ErrorContains(t, err, "addNode")
 	// the heartbeat is on again, with it the node registers once it is dropped
 	require.False(t, c.cfgNetmap.reBoostrapTurnedOff.Load())
 	require.False(t, c.isMaintenance.Load())
+}
+
+func TestSetNetmapStatus_OnlineAfterOfflineCommand(t *testing.T) {
+	// offline was set, the network map still has the node online
+	c := newTestCfgWithoutChain(t, control.NetmapStatus_ONLINE)
+	c.cfgNetmap.reBoostrapTurnedOff.Store(true)
+
+	// not skipped: the node registers again, which fails here
+	err := c.SetNetmapStatus(control.NetmapStatus_ONLINE)
+	require.ErrorIs(t, err, client.ErrConnectionLost)
+	require.ErrorContains(t, err, "addNode")
+	require.False(t, c.cfgNetmap.reBoostrapTurnedOff.Load())
+
+	// a second offline is sent as before, and offline for a node that is out of
+	// the network map is skipped
+	c.cfgNetmap.reBoostrapTurnedOff.Store(true)
+	require.ErrorIs(t, c.SetNetmapStatus(control.NetmapStatus_OFFLINE), client.ErrConnectionLost)
+	c.cfgNetmap.state.setControlNetmapStatus(control.NetmapStatus_OFFLINE)
+	require.NoError(t, c.SetNetmapStatus(control.NetmapStatus_OFFLINE))
+	require.True(t, c.cfgNetmap.reBoostrapTurnedOff.Load())
 }
 
 func TestSetNetmapStatus_NoOp(t *testing.T) {
@@ -297,15 +319,24 @@ func TestRestoreMaintenance(t *testing.T) {
 	maintenance.SetMaintenance()
 
 	for _, tc := range []struct {
-		name        string
-		ni          *netmap.NodeInfo
+		name      string
+		ni        *netmap.NodeInfo
+		candidate *netmap.NodeInfo
+		// the candidate record cannot be read
+		err         error
 		relay       bool
 		maintenance bool
 	}{
 		{name: "not in the network map"},
-		{name: "online", ni: &online},
-		{name: "maintenance", ni: &maintenance, maintenance: true},
-		{name: "maintenance, relay mode", ni: &maintenance, relay: true},
+		{name: "online", ni: &online, candidate: &online},
+		{name: "maintenance", ni: &maintenance, candidate: &maintenance, maintenance: true},
+		{name: "online, no candidate record", ni: &online},
+		{name: "maintenance, no candidate record", ni: &maintenance, maintenance: true},
+		{name: "maintenance set, the network map is behind", ni: &online, candidate: &maintenance, maintenance: true},
+		{name: "online set, the network map is behind", ni: &maintenance, candidate: &online},
+		{name: "online, no reading of the candidate record", ni: &online, err: errors.New("any")},
+		{name: "maintenance, no reading of the candidate record", ni: &maintenance, err: errors.New("any"), maintenance: true},
+		{name: "maintenance, relay mode", ni: &maintenance, candidate: &maintenance, relay: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var c cfg
@@ -313,7 +344,12 @@ func TestRestoreMaintenance(t *testing.T) {
 			c.cfgNetmap.state = newNetworkState(c.log, 0)
 			c.cfgNetmap.needBootstrap = !tc.relay
 
-			c.restoreMaintenance(tc.ni)
+			c.restoreMaintenance(tc.ni, func() (*netmap.NodeInfo, error) {
+				// asked only for a node that is in the network map
+				require.False(t, tc.relay)
+				require.NotNil(t, tc.ni)
+				return tc.candidate, tc.err
+			})
 			require.Equal(t, tc.maintenance, c.isMaintenance.Load())
 		})
 	}
