@@ -264,7 +264,7 @@ loop:
 			splitInfo = object.NewSplitInfo()
 		}
 		for attrKey, attrVal := range iterIDAttrs(metaCursor.Bucket().Cursor(), objID) {
-			if strings.HasPrefix(string(attrKey), object.AttributeECPrefix) {
+			if strings.HasPrefix(string(attrKey), object.FilterECPartPrefix) {
 				ecParts = append(ecParts, objID)
 				continue loop
 			}

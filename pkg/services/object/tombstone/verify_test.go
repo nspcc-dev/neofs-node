@@ -187,10 +187,8 @@ func TestVerifier_VerifyTomb(t *testing.T) {
 
 		t.Run("EC", func(t *testing.T) {
 			var partHdr object.Object
-			partHdr.SetParent(new(object.Object)) // any
-			partHdr.SetAttributes(
-				object.NewAttribute("__NEOFS__EC_ANY", "any"),
-			)
+			partHdr.SetParent(new(object.Object))             // any
+			partHdr.SetECPartInfo(object.NewECPartInfo(1, 2)) // any
 
 			os.head = map[oid.Address]headRes{
 				oid.NewAddress(cnr, childID): {h: &partHdr},
@@ -284,9 +282,7 @@ func TestVerifier_VerifyTomb(t *testing.T) {
 
 		var partHdr object.Object
 		partHdr.SetParent(new(object.Object)) // any
-		partHdr.SetAttributes(
-			object.NewAttribute("__NEOFS__EC_ANY", "any"),
-		)
+		partHdr.SetECPartInfo(object.NewECPartInfo(1, 2))
 
 		var tomb object.Object
 		tomb.SetVersion(&ver)

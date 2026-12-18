@@ -101,8 +101,10 @@ func get(metaCursor *bbolt.Cursor, addr oid.Address, checkStatus, raw bool, curr
 
 	// Reconstruct header from available data.
 	var (
-		attrs []object.Attribute
-		obj   = new(object.Object)
+		attrs     []object.Attribute
+		ecRuleIdx *uint32
+		ecPartIdx *uint32
+		obj       = new(object.Object)
 	)
 	for attrKey, attrVal := range iterIDAttrs(metaCursor, objID) {
 		switch string(attrKey) {
@@ -179,6 +181,18 @@ func get(metaCursor *bbolt.Cursor, addr oid.Address, checkStatus, raw bool, curr
 				return nil, fmt.Errorf("invalid associated object in meta of %s/%s: %w", cnr, objID, err)
 			}
 			attrs = append(attrs, object.NewAttribute(string(attrKey), id.EncodeToString()))
+		case object.FilterECPartRuleIndex:
+			u, err := strconv.ParseUint(string(attrVal), 10, 32)
+			if err != nil {
+				return nil, fmt.Errorf("invalid EC rule index in meta of %s/%s: %w", cnr, objID, err)
+			}
+			ecRuleIdx = new(uint32(u))
+		case object.FilterECPartIndex:
+			u, err := strconv.ParseUint(string(attrVal), 10, 32)
+			if err != nil {
+				return nil, fmt.Errorf("invalid EC part index in meta of %s/%s: %w", cnr, objID, err)
+			}
+			ecPartIdx = new(uint32(u))
 		default:
 			attrs = append(attrs, object.NewAttribute(string(attrKey), string(attrVal)))
 		}
@@ -187,9 +201,15 @@ func get(metaCursor *bbolt.Cursor, addr oid.Address, checkStatus, raw bool, curr
 	if obj.Owner().IsZero() {
 		return nil, logicerr.Wrap(apistatus.ObjectNotFound{})
 	}
+	if (ecRuleIdx != nil) != (ecPartIdx != nil) {
+		return nil, fmt.Errorf("EC rule and part indexes presence mismatch in meta of %s/%s", cnr, objID)
+	}
 	obj.SetAttributes(attrs...)
 	obj.SetContainerID(cnr)
 	obj.SetID(objID)
+	if ecRuleIdx != nil && ecPartIdx != nil {
+		obj.SetECPartInfo(object.NewECPartInfo(*ecRuleIdx, *ecPartIdx))
+	}
 	return obj, nil
 }
 
