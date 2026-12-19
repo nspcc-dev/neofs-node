@@ -149,3 +149,50 @@ func TestECChildPipeline(t *testing.T) {
 		})
 	}
 }
+
+func TestECChildPipelineDrain(t *testing.T) {
+	chunk := new(PutChunkPrm).WithChunk(make([]byte, maxObjectSize+1))
+
+	t.Run("failure before link", func(t *testing.T) {
+		store := &blockedChildStore{fail: true}
+		stream, cluster := newECChildStream(t, t.Context(), store)
+		close(store.release)
+		require.NoError(t, stream.SendChunk(chunk))
+		id, err := stream.Close()
+		require.ErrorIs(t, err, apistatus.ErrIncomplete)
+		require.Zero(t, id)
+		for _, objs := range cluster.allStoredObjects() {
+			for _, part := range objs {
+				require.Equal(t, object.TypeRegular, part.Type())
+				require.Zero(t, part.Parent().GetFirstID())
+			}
+		}
+		require.True(t, stream.childBudget.TryAcquire(maxPendingChildBytes))
+	})
+
+	t.Run("budget exhausted", func(t *testing.T) {
+		store := &blockedChildStore{fail: true}
+		stream, _ := newECChildStream(t, t.Context(), store)
+		require.True(t, stream.childBudget.TryAcquire(maxPendingChildBytes))
+		close(store.release)
+		require.ErrorIs(t, stream.SendChunk(chunk), apistatus.ErrIncomplete)
+	})
+
+	t.Run("abandoned stream", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		store := new(blockedChildStore)
+		stream, _ := newECChildStream(t, ctx, store)
+		require.NoError(t, stream.SendChunk(chunk))
+		select {
+		case <-store.first:
+		case <-time.After(10 * time.Second):
+			t.Fatal("first child did not reach storage")
+		}
+		cancel()
+		// A receive error aborts a PUT without calling Close.
+		timeout, stop := context.WithTimeout(t.Context(), 10*time.Second)
+		defer stop()
+		require.NoError(t, stream.childBudget.Acquire(timeout, maxPendingChildBytes))
+	})
+}
