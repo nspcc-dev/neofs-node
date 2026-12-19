@@ -453,6 +453,10 @@ func Test_Slicing_ChildFailure(t *testing.T) {
 	// Crossing the size limit stores the first child during SendChunk.
 	err = stream.SendChunk(new(PutChunkPrm).WithChunk(make([]byte, maxObjectSize+1)))
 	require.ErrorIs(t, err, errStore)
+	require.ErrorIs(t, stream.SendChunk(new(PutChunkPrm).WithChunk([]byte{1})), err)
+	id, closeErr := stream.Close()
+	require.ErrorIs(t, closeErr, err)
+	require.Zero(t, id)
 }
 
 func Test_Slicing_EC(t *testing.T) {

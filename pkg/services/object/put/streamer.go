@@ -28,7 +28,8 @@ type Streamer struct {
 
 	ctx context.Context
 
-	target internal.Target
+	target   internal.Target
+	writeErr error // a failed chunk can leave the slicer in an incomplete state
 
 	relay func(clientcore.MultiAddressClient) error
 
@@ -367,8 +368,12 @@ func (p *Streamer) SendChunk(prm *PutChunkPrm) error {
 		return errNotInit
 	}
 
+	if p.writeErr != nil {
+		return p.writeErr
+	}
 	if _, err := p.target.Write(prm.chunk); err != nil {
-		return fmt.Errorf("(%T) could not write payload chunk to target: %w", p, err)
+		p.writeErr = fmt.Errorf("(%T) could not write payload chunk to target: %w", p, err)
+		return p.writeErr
 	}
 
 	return nil
@@ -377,6 +382,10 @@ func (p *Streamer) SendChunk(prm *PutChunkPrm) error {
 func (p *Streamer) Close() (oid.ID, error) {
 	if p.target == nil {
 		return oid.ID{}, errNotInit
+	}
+
+	if p.writeErr != nil {
+		return oid.ID{}, p.writeErr
 	}
 
 	id, err := p.target.Close()
