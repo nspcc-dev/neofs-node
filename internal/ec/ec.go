@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/klauspost/reedsolomon"
 	islices "github.com/nspcc-dev/neofs-node/internal/slices"
@@ -55,16 +56,28 @@ func Encode(rule Rule, data []byte) ([][]byte, [][sha256.Size]byte, error) {
 		return nil, nil, fmt.Errorf("split data: %w", err)
 	}
 
+	sums := make([][sha256.Size]byte, len(parts))
+	var n int
+	if len(data) >= 1<<20 {
+		// Encode only writes parity. Hash up to half the parts while it
+		// runs, leaving the rest (including all parity) to the caller.
+		n = min(int(rule.DataPartNum), len(parts)/2)
+		var wg sync.WaitGroup
+		wg.Go(func() { hashParts(parts[:n], sums[:n]) })
+		defer wg.Wait()
+	}
 	if err := enc.Encode(parts); err != nil {
 		return nil, nil, fmt.Errorf("calculate Reed-Solomon parity: %w", err)
 	}
+	hashParts(parts[n:], sums[n:])
 
-	sums := make([][sha256.Size]byte, len(parts))
+	return parts, sums, nil
+}
+
+func hashParts(parts [][]byte, sums [][sha256.Size]byte) {
 	for i, p := range parts {
 		sums[i] = sha256.Sum256(p)
 	}
-
-	return parts, sums, nil
 }
 
 // Decode decodes source data of known len from EC parts obtained by applying
