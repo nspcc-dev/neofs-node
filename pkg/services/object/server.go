@@ -297,7 +297,17 @@ func (s *Server) sendPutResponse(stream protoobject.ObjectService_PutServer, res
 		resp = new(protoobject.PutResponse)
 	}
 	if err != nil {
-		resp.MetaHeader = s.makeResponseMetaHeader(util.ToStatus(err), req.GetMetaHeader())
+		st := util.ToStatus(err)
+		// Incomplete PUT requires a valid object ID. A child placement
+		// can fail before the slicer has an ID for the parent.
+		if st.GetCode() == protostatus.IncompleteSuccess {
+			var id oid.ID
+			if objID := resp.GetBody().GetObjectId(); objID == nil || id.FromProtoMessage(objID) != nil {
+				st.Code = protostatus.InternalServerError
+				resp.Body = nil
+			}
+		}
+		resp.MetaHeader = s.makeResponseMetaHeader(st, req.GetMetaHeader())
 	}
 
 	return stream.SendAndClose(resp)
