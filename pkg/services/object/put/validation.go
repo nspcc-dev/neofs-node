@@ -134,9 +134,11 @@ func (t *validatingTarget) Write(p []byte) (n int, err error) {
 	}
 
 	n, err = t.nextTarget.Write(p)
-	if err == nil {
-		t.writtenPayload += uint64(n)
+	if err != nil {
+		return
 	}
+
+	t.writtenPayload += uint64(n)
 
 	err = t.checkQuotaLimits(t.cachedHeader, t.writtenPayload)
 
