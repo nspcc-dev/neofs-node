@@ -347,7 +347,7 @@ func TestQuotas(t *testing.T) {
 		require.NoError(t, err)
 
 		o := objecttest.Object()
-		o.SetPayloadSize(hardLimit - 1)
+		o.SetPayloadSize(0) // unknown, so only quotas limit the stream
 		o.SetContainerID(cID)
 		o.SetOwner(owner.ID)
 		o.ResetRelations()
@@ -369,7 +369,7 @@ func TestQuotas(t *testing.T) {
 		require.NoError(t, err)
 
 		o := objecttest.Object()
-		o.SetPayloadSize(hardLimit - 1)
+		o.SetPayloadSize(0) // unknown, so only quotas limit the stream
 		o.SetContainerID(cID)
 		o.SetOwner(owner.ID)
 		o.ResetRelations()
@@ -435,6 +435,28 @@ func Test_Slicing_REP3(t *testing.T) {
 			testLinkSlicing(t, cluster, repNodes+cnrReserveNodes, outCnrNodes, true)
 		})
 	})
+}
+
+func Test_Slicing_ChildFailure(t *testing.T) {
+	cluster := newTestClusterForRepPolicy(t, 1, 0, 0)
+	errStore := errors.New("cannot store child")
+	cluster.nodeLocalStorages[0].err = errStore
+
+	owner := usertest.User()
+	obj := object.New(cidtest.ID(), owner.UserID())
+	token := newSessionTokenV2(t, obj.GetContainerID(), owner, cluster.nodeSessions, []sessionv2.Verb{sessionv2.VerbObjectPut})
+	commonPrm := objutil.CommonPrmFromRequest(2, common.RequestTokens{Session: token})
+	stream, err := cluster.nodeServices[0].svc.Put(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, stream.Init(new(PutInitPrm).WithObject(obj).WithCommonPrm(commonPrm)))
+
+	// Crossing the size limit stores the first child during SendChunk.
+	err = stream.SendChunk(new(PutChunkPrm).WithChunk(make([]byte, maxObjectSize+1)))
+	require.ErrorIs(t, err, errStore)
+	require.ErrorIs(t, stream.SendChunk(new(PutChunkPrm).WithChunk([]byte{1})), err)
+	id, closeErr := stream.Close()
+	require.ErrorIs(t, closeErr, err)
+	require.Zero(t, id)
 }
 
 func Test_Slicing_EC(t *testing.T) {

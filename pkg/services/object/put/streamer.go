@@ -28,7 +28,9 @@ type Streamer struct {
 
 	ctx context.Context
 
-	target internal.Target
+	target   internal.Target
+	pipeline *ecPipeline
+	writeErr error // a failed chunk can leave the slicer in an incomplete state
 
 	relay func(clientcore.MultiAddressClient) error
 
@@ -150,12 +152,24 @@ func (p *Streamer) initTarget(prm *PutInitPrm) error {
 
 	sessionSigner := user.NewAutoIDSigner(*sessionKey)
 	prm.sessionSigner = sessionSigner
-	var (
-		dTarget       = p.newDistrubutedWriter(prm)
-		splitModifier splitObjectModifier
-	)
+	dTarget := p.newDistrubutedWriter(prm)
+	var next internal.Target = dTarget
+	var splitModifier splitObjectModifier
 	if len(prm.ecRules) > 0 && prm.ecPart.RuleIndex < 0 {
 		splitModifier = dTarget.modifyECParentObject
+		// Only pipeline node-side splits under a single EC rule. Keep
+		// initial placement and metadata submission in stream order.
+		size := prm.hdr.PayloadSize()
+		if (size == 0 || size > p.maxPayloadSz) && len(prm.ecRules) == 1 && dTarget.ecSplitOnlyObject &&
+			!dTarget.localOnly && dTarget.initialPolicy == nil && dTarget.metainfoConsistencyAttr == "" {
+			p.pipeline = &ecPipeline{
+				distributedTarget: dTarget,
+				spare:             p.newDistrubutedWriter(prm),
+				budget:            p.childBudget,
+			}
+			next = p.pipeline
+			splitModifier = p.pipeline.prepare
+		}
 	}
 	p.target = &validatingTarget{
 		l:                p.log,
@@ -172,7 +186,7 @@ func (p *Streamer) initTarget(prm *PutInitPrm) error {
 			sToken,
 			sTokenV2,
 			p.networkState.CurrentEpoch(),
-			dTarget,
+			next,
 			splitModifier,
 		),
 	}
@@ -367,8 +381,15 @@ func (p *Streamer) SendChunk(prm *PutChunkPrm) error {
 		return errNotInit
 	}
 
+	if p.writeErr != nil {
+		return p.writeErr
+	}
 	if _, err := p.target.Write(prm.chunk); err != nil {
-		return fmt.Errorf("(%T) could not write payload chunk to target: %w", p, err)
+		if prev := p.pipeline.wait(); prev != nil {
+			err = prev
+		}
+		p.writeErr = fmt.Errorf("(%T) could not write payload chunk to target: %w", p, err)
+		return p.writeErr
 	}
 
 	return nil
@@ -379,6 +400,19 @@ func (p *Streamer) Close() (oid.ID, error) {
 		return oid.ID{}, errNotInit
 	}
 
+	if p.writeErr != nil {
+		return oid.ID{}, p.writeErr
+	}
+
+	// The slicer writes the last child and the link in Close. Neither may
+	// be published before all intermediate children have succeeded.
+	if p.pipeline != nil {
+		if err := p.pipeline.wait(); err != nil {
+			p.writeErr = err
+			return oid.ID{}, err
+		}
+		p.pipeline.spare = nil
+	}
 	id, err := p.target.Close()
 	if err != nil && !errors.Is(err, apistatus.ErrIncomplete) {
 		return oid.ID{}, fmt.Errorf("(%T) could not close object target: %w", p, err)
