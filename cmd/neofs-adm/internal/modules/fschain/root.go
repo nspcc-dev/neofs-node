@@ -231,8 +231,9 @@ Values for unknown keys are added exactly the way they're provided, no conversio
 	}
 
 	updateContractsCmd = &cobra.Command{
-		Use:   "update-contracts",
-		Short: "Update NeoFS contracts",
+		Use:        "update-contracts",
+		Short:      "Update NeoFS contracts",
+		Deprecated: "use 'deploy --update' instead.",
 		PreRun: func(cmd *cobra.Command, _ []string) {
 			_ = viper.BindPFlag(alphabetWalletsFlag, cmd.Flags().Lookup(alphabetWalletsFlag))
 			_ = viper.BindPFlag(endpointFlag, cmd.Flags().Lookup(endpointFlag))

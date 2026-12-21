@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"bytes"
 	"io"
 	"testing"
 
@@ -90,7 +91,8 @@ func TestUpdateContractsRequiresContractsFlag(t *testing.T) {
 		cmdflagstest.ResetFlags(rootCmd)
 		rootCmd.SetArgs(nil)
 	})
-	rootCmd.SetOut(io.Discard)
+	var out bytes.Buffer
+	rootCmd.SetOut(&out)
 	rootCmd.SetErr(io.Discard)
 	rootCmd.SetArgs([]string{
 		"fschain", "update-contracts",
@@ -100,4 +102,5 @@ func TestUpdateContractsRequiresContractsFlag(t *testing.T) {
 
 	err := rootCmd.Execute()
 	require.ErrorContains(t, err, `required flag(s) "contracts" not set`)
+	require.Contains(t, out.String(), `Command "update-contracts" is deprecated, use 'deploy --update' instead.`)
 }

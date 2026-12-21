@@ -39,6 +39,7 @@ Changelog for NeoFS Node
 - Aligned object GET and ReplicateV2 stream chunk size to 254 KiB (#4441)
 - Object EC info is now stored in fields instead of attributes (#4446)
 - `neofs-adm fschain deploy` now accepts `contract.nef`/`manifest.json` and supports updating NNS and alphabet contracts (#4430)
+- `neofs-adm fschain update-contracts` is deprecated in favor of `neofs-adm fschain deploy --update` (#4430)
 
 ### Removed
 - SN's `object.delete.tombstone_lifetime` config value support (#4409)
