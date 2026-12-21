@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/nspcc-dev/neo-go/pkg/util"
 	containerrpc "github.com/nspcc-dev/neofs-contract/rpc/container"
 	nnscore "github.com/nspcc-dev/neofs-node/pkg/core/nns"
 	"github.com/nspcc-dev/neofs-node/pkg/morph/client"
@@ -195,5 +196,34 @@ func TestProcessCreateContainerRequestEACL(t *testing.T) {
 			cp.processCreateContainerRequest(makeRequest(t, subject.RFC6979, usertest.User().RFC6979, newToken(t, allVerbs)))
 			requireEACLRejected(t, logs, "session v2 token is not for operation signer")
 		})
+	})
+}
+
+func TestListenerNotaryStatisticsRegistration(t *testing.T) {
+	cnrHash := util.Uint160{1}
+	statsHash := util.Uint160{2}
+	cnrCli, err := cntClient.NewFromMorph(&client.Client{}, cnrHash)
+	require.NoError(t, err)
+
+	t.Run("without statistics contract", func(t *testing.T) {
+		cp := &Processor{cnrClient: cnrCli}
+		require.Len(t, cp.ListenerNotaryParsers(), 6)
+		require.Len(t, cp.ListenerNotaryHandlers(), 6)
+	})
+
+	t.Run("with statistics contract", func(t *testing.T) {
+		cp := &Processor{cnrClient: cnrCli, statisticsContract: statsHash}
+		parsers := cp.ListenerNotaryParsers()
+		handlers := cp.ListenerNotaryHandlers()
+		require.Len(t, parsers, 7)
+		require.Len(t, handlers, 7)
+
+		lastParser := parsers[len(parsers)-1]
+		require.Equal(t, statsHash, lastParser.ScriptHash())
+		require.Equal(t, fschaincontracts.PutStatisticsContainerReportMethod, lastParser.RequestType().String())
+
+		lastHandler := handlers[len(handlers)-1]
+		require.Equal(t, statsHash, lastHandler.ScriptHash())
+		require.Equal(t, fschaincontracts.PutStatisticsContainerReportMethod, lastHandler.RequestType().String())
 	})
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/nspcc-dev/neo-go/pkg/util"
 	embeddedcontracts "github.com/nspcc-dev/neofs-contract/contracts"
 	"github.com/nspcc-dev/neofs-contract/deploy"
+	"github.com/nspcc-dev/neofs-contract/rpc/nns"
 	"github.com/nspcc-dev/neofs-node/pkg/innerring/config"
 	"github.com/nspcc-dev/neofs-node/pkg/morph/client"
 	"go.uber.org/zap"
@@ -24,6 +25,7 @@ type contracts struct {
 	processing util.Uint160 // in mainnet
 	reputation util.Uint160 // in FS chain
 	accessbox  util.Uint160 // in FS chain
+	statistics util.Uint160 // in FS chain
 
 	alphabet []util.Uint160 // in FS chain
 }
@@ -68,6 +70,16 @@ func initContracts(ctx context.Context, _logger *zap.Logger, cfg *config.Contrac
 		*t.dest, err = parseContract(nnsCtx, _logger, fsChain, t.nnsName)
 		if err != nil {
 			return nil, fmt.Errorf("can't get %s script hash: %w", t.nnsName, err)
+		}
+	}
+
+	result.statistics, err = fsChain.NNSContractAddress(client.NNSStatisticsContractName)
+	if err != nil {
+		if errors.Is(err, nns.ErrDomainNotFound) || errors.Is(err, nns.ErrRecordNotFound) {
+			_logger.Info("statistics contract is not registered in NNS")
+			result.statistics = util.Uint160{}
+		} else {
+			return nil, fmt.Errorf("can't get %s script hash: %w", client.NNSStatisticsContractName, err)
 		}
 	}
 
@@ -180,6 +192,7 @@ func readEmbeddedContracts(deployPrm *deploy.Prm) error {
 		"NeoFS Notary Proxy": &deployPrm.ProxyContract.Common,
 		"NeoFS Reputation":   &deployPrm.ReputationContract.Common,
 		"NeoFS Access Box":   &deployPrm.AccessBoxContract.Common,
+		"NeoFS Statistics":   &deployPrm.StatisticsContract.Common,
 	}
 
 	for i := range cs {
