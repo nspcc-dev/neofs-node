@@ -82,6 +82,7 @@ const validBlockchainConfigOptions = `
         interval: 44s
         timeout: 55s
     set_roles_in_genesis: true
+    gas_per_committee_in_genesis: 10000
     keep_only_latest_state: true
     remove_untraceable_blocks: true
     p2p_notary_request_payload_pool_size: 100
@@ -256,6 +257,7 @@ func TestParseBlockchainConfig(t *testing.T) {
 						},
 					},
 					SetRolesInGenesis:               true,
+					GasPerCommitteeInGenesis:        10000,
 					KeepOnlyLatestState:             true,
 					RemoveUntraceableBlocks:         true,
 					P2PNotaryRequestPayloadPoolSize: 100,
@@ -396,6 +398,10 @@ fschain:
 				{kvF("p2p.peers.attempts", -1)},
 				{kvF("set_roles_in_genesis", "not a boolean")},
 				{kvF("set_roles_in_genesis", "not a boolean")},
+				{kvF("gas_per_committee_in_genesis", "not a number")},
+				{kvF("gas_per_committee_in_genesis", -1)},
+				{kvF("gas_per_committee_in_genesis", 0.1)},
+				{kvF("gas_per_committee_in_genesis", math.MaxUint32+1)},
 				{kvF("p2p_notary_request_payload_pool_size", -1)},
 				{kvF("p2p_notary_request_payload_pool_size", math.MaxUint32+1)},
 			} {
@@ -434,6 +440,8 @@ fschain:
 				{kvF("p2p.peers.min", math.MaxInt32+1)},
 				{kvF("p2p.peers.max", math.MaxInt32+1)},
 				{kvF("p2p.peers.attempts", math.MaxInt32+1)},
+				{kvF("gas_per_committee_in_genesis", 12_999_998)}, // 4 * 12_999_998 + 0.6 GAS fee leaves < 10 GAS
+				{kvF("gas_per_committee_in_genesis", math.MaxUint32)},
 			} {
 				v, reportMsg := processViper(t, testCase)
 				cfg := unmarshalConfig(t, v)
@@ -442,6 +450,12 @@ fschain:
 				require.Error(t, err, strings.Join(reportMsg, ", "))
 			}
 		})
+	})
+
+	t.Run("max genesis gas", func(t *testing.T) {
+		cfg := newValidBlockchainConfig(t, !fullConfig)
+		cfg.FSChain.Consensus.GasPerCommitteeInGenesis = 12_999_997
+		require.NoError(t, validateBlockchainConfig(cfg))
 	})
 
 	t.Run("enums", func(t *testing.T) {
