@@ -47,22 +47,22 @@ func TestContractListContainsAccessBox(t *testing.T) {
 	require.Contains(t, contractList, accessBoxContract)
 }
 
+func makeTestContractFiles(t testing.TB, name string) ([]byte, []byte) {
+	t.Helper()
+
+	nf, err := nef.NewFile([]byte{byte(opcode.RET)})
+	require.NoError(t, err)
+	rawNEF, err := nf.Bytes()
+	require.NoError(t, err)
+
+	rawManifest, err := json.Marshal(manifest.NewManifest(name))
+	require.NoError(t, err)
+
+	return rawNEF, rawManifest
+}
+
 func TestReadContracts(t *testing.T) {
 	names := append([]string{nnsContract, alphabetContract}, contractList...)
-
-	makeContractFiles := func(t testing.TB, name string) ([]byte, []byte) {
-		t.Helper()
-
-		nf, err := nef.NewFile([]byte{byte(opcode.RET)})
-		require.NoError(t, err)
-		rawNEF, err := nf.Bytes()
-		require.NoError(t, err)
-
-		rawManifest, err := json.Marshal(manifest.NewManifest(name))
-		require.NoError(t, err)
-
-		return rawNEF, rawManifest
-	}
 
 	assertContracts := func(t testing.TB, contracts map[string]*contractState) {
 		t.Helper()
@@ -80,7 +80,7 @@ func TestReadContracts(t *testing.T) {
 	t.Run("dir", func(t *testing.T) {
 		dir := t.TempDir()
 		for _, name := range names {
-			rawNEF, rawManifest := makeContractFiles(t, name)
+			rawNEF, rawManifest := makeTestContractFiles(t, name)
 			ctrDir := filepath.Join(dir, name)
 			require.NoError(t, os.MkdirAll(ctrDir, 0o700))
 			require.NoError(t, os.WriteFile(filepath.Join(ctrDir, name+"_contract.nef"), rawNEF, 0o600))
@@ -100,7 +100,7 @@ func TestReadContracts(t *testing.T) {
 		gw := gzip.NewWriter(f)
 		tw := tar.NewWriter(gw)
 		for _, name := range names {
-			rawNEF, rawManifest := makeContractFiles(t, name)
+			rawNEF, rawManifest := makeTestContractFiles(t, name)
 			for _, entry := range []struct {
 				path string
 				data []byte

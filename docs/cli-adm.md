@@ -60,6 +60,10 @@ credentials:     # passwords for consensus node / alphabet wallets
 
 - `refill-gas` transfers sidechain GAS to the specified wallet.
 
+- `deploy` deploys smart-contracts or updates existing ones (`--update`),
+  including core NeoFS contracts (NNS via `nns`, alphabet contracts via
+  `alphabet<N>`, and other contracts by name).
+
 - `update-contracts` updates contracts to a new version.
 
 #### Container migration
