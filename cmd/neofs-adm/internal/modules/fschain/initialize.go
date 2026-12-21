@@ -159,8 +159,12 @@ func (c *initializeContext) getSigner(fancyScope bool, acc *wallet.Account) tran
 	if err != nil && c.Contracts[netmapContract] != nil {
 		netmapHash = c.Contracts[netmapContract].Hash
 	}
+	statsHash, err := nnsReader.ResolveFSContract(nns.NameStatistics)
+	if err != nil && c.Contracts[statisticsContract] != nil {
+		statsHash = c.Contracts[statisticsContract].Hash
+	}
 
-	signer = morphClient.GetUniversalSignerScope(nnsHash, balanceHash, cntHash, netmapHash, util.Uint160{})
+	signer = morphClient.GetUniversalSignerScope(nnsHash, balanceHash, cntHash, netmapHash, statsHash)
 	// Deploy-only rules.
 	signer.Rules = append(signer.Rules, transaction.WitnessRule{
 		Action: transaction.WitnessAllow,

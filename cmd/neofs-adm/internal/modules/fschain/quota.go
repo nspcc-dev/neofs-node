@@ -1,6 +1,7 @@
 package fschain
 
 import (
+	"errors"
 	"fmt"
 	"math/big"
 	"strconv"
@@ -13,7 +14,9 @@ import (
 	"github.com/nspcc-dev/neo-go/pkg/wallet"
 	cnrrpc "github.com/nspcc-dev/neofs-contract/rpc/container"
 	"github.com/nspcc-dev/neofs-contract/rpc/nns"
+	statsrpc "github.com/nspcc-dev/neofs-contract/rpc/statistics"
 	"github.com/nspcc-dev/neofs-node/cmd/neofs-adm/internal/modules/n3util"
+	fschaincontracts "github.com/nspcc-dev/neofs-node/pkg/morph/contracts"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	"github.com/nspcc-dev/neofs-sdk-go/user"
 	"github.com/spf13/cobra"
@@ -86,17 +89,27 @@ func quotaContainerFunc(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fmt.Errorf("can't find NNS contract: %w", err)
 		}
-		cnrHash, err := nnsReader.ResolveFSContract(nns.NameContainer)
+		targetHash, useStats, err := resolveStatisticsTarget(inv, nnsReader)
 		if err != nil {
-			return fmt.Errorf("container contract hash resolution: %w", err)
-		}
-		cnrReader := cnrrpc.NewReader(inv, cnrHash)
-		q, err := cnrReader.ContainerQuota(util.Uint256(cID[:]))
-		if err != nil {
-			return fmt.Errorf("container contract rpc call: %w", err)
+			return err
 		}
 
-		cmd.Printf("%s container quotas:\nSoft limit: %d\nHard limit: %d\n", cID.EncodeToString(), q.SoftLimit, q.HardLimit)
+		var softLimit, hardLimit *big.Int
+		if useStats {
+			q, err := statsrpc.NewReader(inv, targetHash).ContainerQuota(util.Uint256(cID[:]))
+			if err != nil {
+				return fmt.Errorf("statistics contract rpc call: %w", err)
+			}
+			softLimit, hardLimit = q.SoftLimit, q.HardLimit
+		} else {
+			q, err := cnrrpc.NewReader(inv, targetHash).ContainerQuota(util.Uint256(cID[:]))
+			if err != nil {
+				return fmt.Errorf("container contract rpc call: %w", err)
+			}
+			softLimit, hardLimit = q.SoftLimit, q.HardLimit
+		}
+
+		cmd.Printf("%s container quotas:\nSoft limit: %d\nHard limit: %d\n", cID.EncodeToString(), softLimit, hardLimit)
 	} else {
 		v, _ := strconv.Atoi(args[0])
 		vBig := big.NewInt(int64(v))
@@ -127,21 +140,30 @@ func quotaContainerFunc(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fmt.Errorf("can't find NNS contract: %w", err)
 		}
-		cnrHash, err := nnsReader.ResolveFSContract(nns.NameContainer)
+		targetHash, useStats, err := resolveStatisticsTarget(act, nnsReader)
 		if err != nil {
-			return fmt.Errorf("container contract hash resolution: %w", err)
+			return err
 		}
 
 		var (
-			cnrActor     = cnrrpc.New(act, cnrHash)
 			softLimit, _ = cmd.Flags().GetBool(quotasSoftLimitFlag)
 			txH          util.Uint256
 			vub          uint32
 		)
-		if softLimit {
-			txH, vub, err = cnrActor.SetSoftContainerQuota(util.Uint256(cID[:]), vBig)
+		if useStats {
+			statsActor := statsrpc.New(act, targetHash)
+			if softLimit {
+				txH, vub, err = statsActor.SetSoftContainerQuota(util.Uint256(cID[:]), vBig)
+			} else {
+				txH, vub, err = statsActor.SetHardContainerQuota(util.Uint256(cID[:]), vBig)
+			}
 		} else {
-			txH, vub, err = cnrActor.SetHardContainerQuota(util.Uint256(cID[:]), vBig)
+			cnrActor := cnrrpc.New(act, targetHash)
+			if softLimit {
+				txH, vub, err = cnrActor.SetSoftContainerQuota(util.Uint256(cID[:]), vBig)
+			} else {
+				txH, vub, err = cnrActor.SetHardContainerQuota(util.Uint256(cID[:]), vBig)
+			}
 		}
 		if err != nil {
 			return fmt.Errorf("sending transaction error: %w", err)
@@ -183,17 +205,27 @@ func quotaUserFunc(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fmt.Errorf("can't find NNS contract: %w", err)
 		}
-		cnrHash, err := nnsReader.ResolveFSContract(nns.NameContainer)
+		targetHash, useStats, err := resolveStatisticsTarget(inv, nnsReader)
 		if err != nil {
-			return fmt.Errorf("container contract hash resolution: %w", err)
-		}
-		cnrReader := cnrrpc.NewReader(inv, cnrHash)
-		q, err := cnrReader.UserQuota(u[:])
-		if err != nil {
-			return fmt.Errorf("container contract rpc call: %w", err)
+			return err
 		}
 
-		cmd.Printf("%s user quotas:\nSoft limit: %d\nHard limit: %d\n", u.EncodeToString(), q.SoftLimit, q.HardLimit)
+		var softLimit, hardLimit *big.Int
+		if useStats {
+			q, err := statsrpc.NewReader(inv, targetHash).UserQuota(u[:])
+			if err != nil {
+				return fmt.Errorf("statistics contract rpc call: %w", err)
+			}
+			softLimit, hardLimit = q.SoftLimit, q.HardLimit
+		} else {
+			q, err := cnrrpc.NewReader(inv, targetHash).UserQuota(u[:])
+			if err != nil {
+				return fmt.Errorf("container contract rpc call: %w", err)
+			}
+			softLimit, hardLimit = q.SoftLimit, q.HardLimit
+		}
+
+		cmd.Printf("%s user quotas:\nSoft limit: %d\nHard limit: %d\n", u.EncodeToString(), softLimit, hardLimit)
 	} else {
 		v, _ := strconv.Atoi(args[0])
 		vBig := big.NewInt(int64(v))
@@ -219,21 +251,30 @@ func quotaUserFunc(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fmt.Errorf("can't find NNS contract: %w", err)
 		}
-		cnrHash, err := nnsReader.ResolveFSContract(nns.NameContainer)
+		targetHash, useStats, err := resolveStatisticsTarget(act, nnsReader)
 		if err != nil {
-			return fmt.Errorf("container contract hash resolution: %w", err)
+			return err
 		}
 
 		var (
-			cnrActor     = cnrrpc.New(act, cnrHash)
 			softLimit, _ = cmd.Flags().GetBool(quotasSoftLimitFlag)
 			txH          util.Uint256
 			vub          uint32
 		)
-		if softLimit {
-			txH, vub, err = cnrActor.SetSoftUserQuota(u[:], vBig)
+		if useStats {
+			statsActor := statsrpc.New(act, targetHash)
+			if softLimit {
+				txH, vub, err = statsActor.SetSoftUserQuota(u[:], vBig)
+			} else {
+				txH, vub, err = statsActor.SetHardUserQuota(u[:], vBig)
+			}
 		} else {
-			txH, vub, err = cnrActor.SetHardUserQuota(u[:], vBig)
+			cnrActor := cnrrpc.New(act, targetHash)
+			if softLimit {
+				txH, vub, err = cnrActor.SetSoftUserQuota(u[:], vBig)
+			} else {
+				txH, vub, err = cnrActor.SetHardUserQuota(u[:], vBig)
+			}
 		}
 		if err != nil {
 			return fmt.Errorf("sending transaction error: %w", err)
@@ -269,4 +310,32 @@ func unlockWallet(w *wallet.Wallet, accAddr util.Uint160) (*wallet.Account, erro
 	}
 
 	return acc, nil
+}
+
+func isNNSNotFound(err error) bool {
+	return errors.Is(err, nns.ErrDomainNotFound) || errors.Is(err, nns.ErrRecordNotFound)
+}
+
+func resolveStatisticsTarget(inv statsrpc.Invoker, nnsReader *nns.ContractReader) (util.Uint160, bool, error) {
+	statsHash, err := nnsReader.ResolveFSContract(nns.NameStatistics)
+	if err != nil {
+		if !isNNSNotFound(err) {
+			return util.Uint160{}, false, fmt.Errorf("statistics contract hash resolution: %w", err)
+		}
+	} else {
+		state, err := statsrpc.NewReader(inv, statsHash).MigrationState()
+		if err != nil {
+			return util.Uint160{}, false, fmt.Errorf("statistics migration state rpc call: %w", err)
+		}
+		if state.IsInt64() && state.Int64() == fschaincontracts.StatisticsMigrationDone {
+			return statsHash, true, nil
+		}
+	}
+
+	cnrHash, err := nnsReader.ResolveFSContract(nns.NameContainer)
+	if err != nil {
+		return util.Uint160{}, false, fmt.Errorf("container contract hash resolution: %w", err)
+	}
+
+	return cnrHash, false, nil
 }
