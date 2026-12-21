@@ -734,14 +734,15 @@ func (c *Client) notaryCosigners(invokedByAlpha bool, ir []*keys.PublicKey, comm
 		},
 		Account: notary.FakeContractAccount(c.notary.proxy),
 	}
+	signer := c.signer.Load()
 	// Inner ring multisignature.
 	s[1] = actor.SignerAccount{
 		Signer: transaction.Signer{
 			Account:          multiaddrAccount.ScriptHash(),
-			Scopes:           c.cfg.signer.Scopes,
-			AllowedContracts: c.cfg.signer.AllowedContracts,
-			AllowedGroups:    c.cfg.signer.AllowedGroups,
-			Rules:            c.cfg.signer.Rules,
+			Scopes:           signer.Scopes,
+			AllowedContracts: signer.AllowedContracts,
+			AllowedGroups:    signer.AllowedGroups,
+			Rules:            signer.Rules,
 		},
 		Account: multiaddrAccount,
 	}
@@ -751,10 +752,10 @@ func (c *Client) notaryCosigners(invokedByAlpha bool, ir []*keys.PublicKey, comm
 		s = append(s, actor.SignerAccount{
 			Signer: transaction.Signer{
 				Account:          hash.Hash160(c.acc.GetVerificationScript()),
-				Scopes:           c.cfg.signer.Scopes,
-				AllowedContracts: c.cfg.signer.AllowedContracts,
-				AllowedGroups:    c.cfg.signer.AllowedGroups,
-				Rules:            c.cfg.signer.Rules,
+				Scopes:           signer.Scopes,
+				AllowedContracts: signer.AllowedContracts,
+				AllowedGroups:    signer.AllowedGroups,
+				Rules:            signer.Rules,
 			},
 			Account: c.acc,
 		})

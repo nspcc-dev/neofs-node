@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync/atomic"
 
 	"github.com/nspcc-dev/neo-go/pkg/core/transaction"
 	"github.com/nspcc-dev/neo-go/pkg/rpcclient"
@@ -25,6 +26,8 @@ const (
 	NNSReputationContractName = nns.NameReputation
 	// NNSAccessBoxContractName is a name of the access box contract in NNS.
 	NNSAccessBoxContractName = nns.NameAccessBox
+	// NNSStatisticsContractName is a name of the statistics contract in NNS.
+	NNSStatisticsContractName = nns.NameStatistics
 )
 
 var (
@@ -113,39 +116,53 @@ func (c *Client) InitFSChainScope() error {
 		return ErrConnectionLost
 	}
 
-	return autoFSChainScope(conn.client, &c.cfg)
+	return autoFSChainScope(conn.client, &c.signer)
 }
 
-func autoFSChainScope(ws *rpcclient.WSClient, conf *cfg) error {
+func autoFSChainScope(ws *rpcclient.WSClient, signer *atomic.Pointer[transaction.Signer]) error {
 	nnsHash, err := nns.InferHash(ws)
 	if err != nil {
 		return fmt.Errorf("resolve NNS contract address: %w", err)
 	}
 
-	var nnsReader = nns.NewReader(invoker.New(ws, nil), nnsHash)
+	s, err := resolveFSChainScope(nns.NewReader(invoker.New(ws, nil), nnsHash), nnsHash)
+	if err != nil {
+		return err
+	}
 
+	signer.Store(s)
+	return nil
+}
+
+func resolveFSChainScope(nnsReader *nns.ContractReader, nnsHash util.Uint160) (*transaction.Signer, error) {
 	balanceHash, err := nnsReader.ResolveFSContract(nns.NameBalance)
 	if err != nil {
-		return fmt.Errorf("resolve Balance contract address by NNS domain name %q: %w", nns.NameBalance, err)
+		return nil, fmt.Errorf("resolve Balance contract address by NNS domain name %q: %w", nns.NameBalance, err)
 	}
 	cntHash, err := nnsReader.ResolveFSContract(nns.NameContainer)
 	if err != nil {
-		return fmt.Errorf("resolve Container contract address by NNS domain name %q: %w", nns.NameContainer, err)
+		return nil, fmt.Errorf("resolve Container contract address by NNS domain name %q: %w", nns.NameContainer, err)
 	}
 	netmapHash, err := nnsReader.ResolveFSContract(nns.NameNetmap)
 	if err != nil {
-		return fmt.Errorf("resolve Netmap contract address by NNS domain name %q: %w", nns.NameNetmap, err)
+		return nil, fmt.Errorf("resolve Netmap contract address by NNS domain name %q: %w", nns.NameNetmap, err)
+	}
+	statsHash, err := nnsReader.ResolveFSContract(nns.NameStatistics)
+	if err != nil {
+		if !errors.Is(err, nns.ErrDomainNotFound) && !errors.Is(err, nns.ErrRecordNotFound) {
+			return nil, fmt.Errorf("resolve Statistics contract address by NNS domain name %q: %w", nns.NameStatistics, err)
+		}
+		statsHash = util.Uint160{}
 	}
 
-	conf.signer = GetUniversalSignerScope(nnsHash, balanceHash, cntHash, netmapHash)
-	return nil
+	return GetUniversalSignerScope(nnsHash, balanceHash, cntHash, netmapHash, statsHash), nil
 }
 
 // GetUniversalSignerScope returns a universal (applicable for any valid NeoFS
 // contract call) scope that should be used by IR and SNs. It contains a set of
 // Rules for contracts calling each other and a regular CalledByEntry permission.
-func GetUniversalSignerScope(nnsHash, balanceHash, cntHash, netmapHash util.Uint160) *transaction.Signer {
-	return &transaction.Signer{
+func GetUniversalSignerScope(nnsHash, balanceHash, cntHash, netmapHash, statsHash util.Uint160) *transaction.Signer {
+	s := &transaction.Signer{
 		Scopes: transaction.CalledByEntry | transaction.Rules,
 		Rules: []transaction.WitnessRule{{
 			Action: transaction.WitnessAllow,
@@ -173,4 +190,14 @@ func GetUniversalSignerScope(nnsHash, balanceHash, cntHash, netmapHash util.Uint
 			},
 		}},
 	}
+	if !statsHash.Equals(util.Uint160{}) {
+		s.Rules = append(s.Rules, transaction.WitnessRule{
+			Action: transaction.WitnessAllow,
+			Condition: &transaction.ConditionAnd{
+				(*transaction.ConditionCalledByContract)(&cntHash),
+				(*transaction.ConditionScriptHash)(&statsHash),
+			},
+		})
+	}
+	return s
 }

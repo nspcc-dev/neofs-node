@@ -60,6 +60,8 @@ type Client struct {
 
 	notary *notaryInfo
 
+	signer atomic.Pointer[transaction.Signer]
+
 	cfg cfg
 
 	subs subscriptions
