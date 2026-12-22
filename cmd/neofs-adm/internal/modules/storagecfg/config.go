@@ -10,13 +10,12 @@ node:
     password: {{ .Wallet.Password }}  # password for a NEO account in the wallet; ignored if key is presented
   addresses:  # list of addresses announced by Storage node in the Network map
     - {{ .AnnouncedAddress }}
-  attribute_0: UN-LOCODE:{{ .Attribute.Locode }}
+  attributes:  # list of colon-separated key-value attributes
+    - UN-LOCODE:{{ .Attribute.Locode }}
   relay: {{ .Relay }}  # start Storage node in relay mode without bootstrapping into the Network map
 
 grpc:
-  num: 1  # total number of listener endpoints
-  0:
-    endpoint: {{ .Endpoint }}  # endpoint for gRPC server
+  - endpoint: {{ .Endpoint }}  # endpoint for gRPC server
     tls:{{if .TLSCert}}
       enabled: true  # enable TLS for a gRPC connection (min version is TLS 1.2)
       certificate: {{ .TLSCert }}  # path to TLS certificate
@@ -39,33 +38,34 @@ fschain:
     - wss://{{.}}/ws{{end}}
 {{if not .Relay }}
 storage:
-  shard:
-    default: # section with the default shard parameters
-      metabase:
-        perm: 0644  # permissions for metabase files(directories: +x for current user and group)
+  shard_defaults: # section with the default shard parameters
+    metabase:
+      perm: 0644  # permissions for metabase files(directories: +x for current user and group)
 
-      blobstor:
-        perm: 0644  # permissions for blobstor files(directories: +x for current user and group)
-        depth: 2  # max depth of object tree storage in FS
+    blobstor:
+      perm: 0644  # permissions for blobstor files(directories: +x for current user and group)
+      depth: 2  # max depth of object tree storage in FS
 
-      gc:
-        remover_batch_size: 200  # number of objects to be removed by the garbage collector
-        remover_sleep_interval: 5m  # frequency of the garbage collector invocation
-    0:
-      mode: "read-write"  # mode of the shard, must be one of the: "read-write" (default), "read-only"
+    gc:
+      remover_batch_size: 200  # number of objects to be removed by the garbage collector
+      remover_sleep_interval: 5m  # frequency of the garbage collector invocation
+
+  shards:
+    - mode: "read-write"  # mode of the shard, must be one of the: "read-write" (default), "read-only"
 
       metabase:
         path: {{ .MetabasePath }}  # path to the metabase
 
       blobstor:
+        type: fstree  # blobstor type
         path: {{ .BlobstorPath }}  # path to the blobstor
 {{end}}`
 
 const (
 	neofsMainnetAddress   = "2cafa46838e8b564468ebd868dcafdd99dce6221"
 	balanceMainnetAddress = "dc1ec98d9d0c5f9dfade16144defe08cffc5ca55"
-	neofsTestnetAddress   = "b65d8243ac63983206d17e5221af0653a7266fa1"
-	balanceTestnetAddress = "e0420c216003747626670d1424569c17c79015bf"
+	neofsTestnetAddress   = "3c3f4b84773ef0141576e48c3ff60e5078235891"
+	balanceTestnetAddress = "54f3bd4dbec6ecd0f5177b5bd86f09043e34d45f"
 )
 
 var n3config = map[string]struct {
@@ -76,22 +76,16 @@ var n3config = map[string]struct {
 }{
 	"testnet": {
 		MorphRPC: []string{
-			"rpc01.morph.testnet.fs.neo.org:51331",
-			"rpc02.morph.testnet.fs.neo.org:51331",
-			"rpc03.morph.testnet.fs.neo.org:51331",
-			"rpc04.morph.testnet.fs.neo.org:51331",
-			"rpc05.morph.testnet.fs.neo.org:51331",
-			"rpc06.morph.testnet.fs.neo.org:51331",
-			"rpc07.morph.testnet.fs.neo.org:51331",
+			"rpc1.morph.t5.fs.neo.org:51331",
+			"rpc2.morph.t5.fs.neo.org:51331",
+			"rpc3.morph.t5.fs.neo.org:51331",
+			"rpc4.morph.t5.fs.neo.org:51331",
+			"rpc5.morph.t5.fs.neo.org:51331",
+			"rpc6.morph.t5.fs.neo.org:51331",
+			"rpc7.morph.t5.fs.neo.org:51331",
 		},
 		RPC: []string{
-			"rpc01.testnet.n3.nspcc.ru:21331",
-			"rpc02.testnet.n3.nspcc.ru:21331",
-			"rpc03.testnet.n3.nspcc.ru:21331",
-			"rpc04.testnet.n3.nspcc.ru:21331",
-			"rpc05.testnet.n3.nspcc.ru:21331",
-			"rpc06.testnet.n3.nspcc.ru:21331",
-			"rpc07.testnet.n3.nspcc.ru:21331",
+			"rpc.t5.n3.nspcc.ru:20331",
 		},
 		NeoFSContract:   neofsTestnetAddress,
 		BalanceContract: balanceTestnetAddress,
