@@ -165,3 +165,41 @@ func TestDecodeRange(t *testing.T) {
 		}
 	}
 }
+
+func TestEncodeLarge(t *testing.T) {
+	for _, rule := range []iec.Rule{
+		{DataPartNum: 3, ParityPartNum: 1},
+		{DataPartNum: 2, ParityPartNum: 2},
+		{DataPartNum: 12, ParityPartNum: 4},
+	} {
+		t.Run(rule.String(), func(t *testing.T) {
+			data := testutil.RandByteSlice(4<<20 + 1)
+			parts, sums, err := iec.Encode(rule, data)
+			require.NoError(t, err)
+			for i := range parts {
+				require.Equal(t, sha256.Sum256(parts[i]), sums[i])
+			}
+			enc, err := reedsolomon.New(int(rule.DataPartNum), int(rule.ParityPartNum))
+			require.NoError(t, err)
+			ok, err := enc.Verify(parts)
+			require.NoError(t, err)
+			require.True(t, ok)
+		})
+	}
+}
+
+func BenchmarkEncode(b *testing.B) {
+	for _, size := range []int{4 << 10, 64 << 10, 1 << 20, 4 << 20, 64 << 20} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			rule := iec.Rule{DataPartNum: 3, ParityPartNum: 1}
+			data := testutil.RandByteSlice(size)
+			b.SetBytes(int64(size))
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, _, err := iec.Encode(rule, data); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
