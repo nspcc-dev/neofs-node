@@ -93,3 +93,5 @@ retract (
 	v1.22.1 // Contains retraction only.
 	v1.22.0 // Published accidentally.
 )
+
+replace github.com/nspcc-dev/bbolt => github.com/fabwa/bbolt v0.0.0-20261219121722-5363a912528d
