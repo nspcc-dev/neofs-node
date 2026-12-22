@@ -9,7 +9,6 @@ import (
 	"slices"
 
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
-	iec "github.com/nspcc-dev/neofs-node/internal/ec"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
 	"github.com/nspcc-dev/neofs-node/pkg/services/meta"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/internal"
@@ -216,28 +215,30 @@ func (p *Streamer) preparePrm(prm *PutInitPrm) error {
 	ecRules := prm.containerNodes.ECRules()
 	ecRulesN := len(ecRules)
 	if typ := prm.hdr.Type(); ecRulesN > 0 && typ != object.TypeTombstone && typ != object.TypeLock && typ != object.TypeLink {
-		ecPart, err := iec.GetPartInfo(*prm.hdr)
-		if err != nil {
-			return fmt.Errorf("get EC part info from object header: %w", err)
-		}
+		ecPart, isECPart := prm.hdr.GetECPartInfo()
 
 		repRulesN := len(prm.containerNodes.PrimaryCounts())
-		if ecPart.Index >= 0 {
-			if ecPart.RuleIndex >= ecRulesN {
-				return fmt.Errorf("invalid EC part info in object header: EC rule idx=%d with %d rules in total", ecPart.RuleIndex, ecRulesN)
+		if isECPart {
+			ruleIdx := ecPart.RuleIndex()
+			if ruleIdx >= uint32(ecRulesN) {
+				return fmt.Errorf("invalid EC part info in object header: EC rule idx=%d with %d rules in total", ruleIdx, ecRulesN)
 			}
 			if prm.hdr.Signature() != nil {
 				return errors.New("signed EC part object")
 			}
-			prm.localNodeInContainer = localNodeInSet(p.neoFSNet, cnrNodes[repRulesN+ecPart.RuleIndex])
+			prm.localNodeInContainer = localNodeInSet(p.neoFSNet, cnrNodes[uint32(repRulesN)+ruleIdx])
+
+			prm.ecPart.RuleIndex = int(ruleIdx)
+			prm.ecPart.Index = int(ecPart.PartIndex())
 		} else {
 			if repRulesN == 0 && prm.hdr.Signature() != nil {
 				return errors.New("missing EC part info in signed object")
 			}
 			prm.localNodeInContainer = localNodeInSets(p.neoFSNet, cnrNodes)
+
+			prm.ecPart.RuleIndex = -1
 		}
 
-		prm.ecPart = ecPart
 		prm.ecRules = ecRules
 	} else {
 		prm.localNodeInContainer = localNodeInSets(p.neoFSNet, cnrNodes)

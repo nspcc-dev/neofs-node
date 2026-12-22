@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +12,6 @@ import (
 	"net"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,7 +21,6 @@ import (
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
 	"github.com/nspcc-dev/neofs-node/internal/chaintime"
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
-	iobject "github.com/nspcc-dev/neofs-node/internal/object"
 	isessions "github.com/nspcc-dev/neofs-node/internal/sessions"
 	islices "github.com/nspcc-dev/neofs-node/internal/slices"
 	"github.com/nspcc-dev/neofs-node/internal/testutil"
@@ -816,20 +813,16 @@ func testSlicingREP3(t *testing.T, cluster *testCluster, ln uint64, repNodes, cn
 }
 
 func attachECHashes(t *testing.T, parentObject *object.Object, rules []iec.Rule) {
-	var hashes []string
+	var hashes [][sha256.Size]byte
 	payload := parentObject.Payload()
 	payload = slices.Clip(payload)
 	for _, rule := range rules {
 		_, sums, err := iec.Encode(rule, payload)
 		require.NoError(t, err)
-		for _, sum := range sums {
-			hashes = append(hashes, hex.EncodeToString(sum[:]))
-		}
+		hashes = append(hashes, sums...)
 	}
 
-	attrs := parentObject.Attributes()
-	attrs = append(attrs, object.NewAttribute(object.AttributeECPartHashes, strings.Join(hashes, ",")))
-	parentObject.SetAttributes(attrs...)
+	parentObject.SetECPartHashes(hashes)
 }
 
 func testSlicingECRules(t *testing.T, cluster *testCluster, ln uint64, rules []iec.Rule, maxTotalParts, cnrReserveNodes, outCnrNodes int, isSessionV2 bool) {
@@ -1386,7 +1379,7 @@ type testPostPlacementReplicator struct {
 }
 
 func (x testPostPlacementReplicator) HandlePostPlacement(obj *object.Object, nodes []netmap.NodeInfo) {
-	if pi, err := iec.GetPartInfo(*obj); err == nil && pi.Index >= 0 {
+	if _, ok := obj.GetECPartInfo(); ok {
 		nodes = nodes[:1]
 	}
 
@@ -2103,19 +2096,10 @@ func checkAndCutParentHeaderFromECPart(t *testing.T, part object.Object) object.
 }
 
 func checkAndGetECPartInfo(t testing.TB, part object.Object) (int, int) {
-	ruleIdxAttr := iobject.GetAttribute(part, "__NEOFS__EC_RULE_IDX")
-	require.NotZero(t, ruleIdxAttr)
-	ruleIdx, err := strconv.Atoi(ruleIdxAttr)
-	require.NoError(t, err)
-	require.True(t, ruleIdx >= 0)
+	ecPartInfo, isECPart := part.GetECPartInfo()
+	require.True(t, isECPart)
 
-	partIdxAttr := iobject.GetAttribute(part, "__NEOFS__EC_PART_IDX")
-	require.NotZero(t, partIdxAttr)
-	partIdx, err := strconv.Atoi(partIdxAttr)
-	require.NoError(t, err)
-	require.True(t, partIdx >= 0)
-
-	return ruleIdx, partIdx
+	return int(ecPartInfo.RuleIndex()), int(ecPartInfo.PartIndex())
 }
 
 func checkAndCutSplitECObject(t *testing.T, ln uint64, sessionToken *session.Object, sessionTokenV2 *sessionv2.Token, rules []iec.Rule, nodeObjLists [][]object.Object) object.Object {

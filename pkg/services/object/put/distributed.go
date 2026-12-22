@@ -5,13 +5,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/nspcc-dev/neo-go/pkg/core/transaction"
@@ -208,14 +206,12 @@ func (t *distributedTarget) modifyECParentObject(hdr *object.Object, reader io.R
 	t.payloadAlreadyRead = true
 	t.objectPayload = buff.Bytes()
 
-	var (
-		totalECParts int
-		hashes       strings.Builder
-	)
+	var totalECParts int
 	for _, r := range t.ecRules {
 		totalECParts += int(r.DataPartNum) + int(r.ParityPartNum)
 	}
-	hashes.Grow(totalECParts*sha256.Size*2 + totalECParts - 1)
+	// TODO: this slice can be used as t.encodedECHashes
+	hashes := make([][sha256.Size]byte, 0, totalECParts)
 	for i, rule := range t.ecRules {
 		payloadParts, sums, err := iec.Encode(rule, t.objectPayload)
 		if err != nil {
@@ -224,35 +220,10 @@ func (t *distributedTarget) modifyECParentObject(hdr *object.Object, reader io.R
 
 		t.encodedECParts = append(t.encodedECParts, payloadParts)
 		t.encodedECHashes = append(t.encodedECHashes, sums)
-
-		if len(sums) == 0 {
-			continue
-		}
-		if hashes.Len() > 0 {
-			hashes.WriteByte(',')
-		}
-		hashes.WriteString(hex.EncodeToString(sums[0][:]))
-		for i := 1; i < len(sums); i++ {
-			hashes.WriteByte(',')
-			hashes.WriteString(hex.EncodeToString(sums[i][:]))
-		}
+		hashes = append(hashes, sums...)
 	}
 
-	var (
-		foundAttr bool
-		attrs     = hdr.Attributes()
-		hashesStr = hashes.String()
-	)
-	for i := range attrs {
-		if attrs[i].Key() == object.AttributeECPartHashes {
-			foundAttr = true
-			attrs[i].SetValue(hashesStr)
-		}
-	}
-	if !foundAttr {
-		attrs = append(attrs, object.NewAttribute(object.AttributeECPartHashes, hashesStr))
-	}
-	hdr.SetAttributes(attrs...)
+	hdr.SetECPartHashes(hashes)
 
 	return nil
 }

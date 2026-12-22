@@ -4,11 +4,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"slices"
+	"math"
 	"strconv"
-	"strings"
 
-	iobject "github.com/nspcc-dev/neofs-node/internal/object"
 	"github.com/nspcc-dev/neofs-sdk-go/checksum"
 	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
@@ -22,48 +20,6 @@ type PartInfo struct {
 	Index int
 }
 
-// GetPartInfo fetches EC part info from given object header. It one of
-// [object.AttributeECRuleIndex] or [object.AttributeECRuleIndex] attributes is set, the other must be
-// set too. If both are missing, GetPartInfo returns [PartInfo.RuleIndex] = -1
-// without error.
-func GetPartInfo(obj object.Object) (PartInfo, error) {
-	return getPartInfo(obj, false)
-}
-
-// GetRequiredPartInfo is like [GetPartInfo] but fails when object does not
-// contain EC part attributes.
-func GetRequiredPartInfo(obj object.Object) (PartInfo, error) {
-	return getPartInfo(obj, true)
-}
-
-func getPartInfo(obj object.Object, require bool) (PartInfo, error) {
-	ruleIdx, err := iobject.GetIndexAttribute(obj, object.AttributeECRuleIndex)
-	if err != nil {
-		return PartInfo{}, fmt.Errorf("invalid index attribute %s: %w", object.AttributeECRuleIndex, err)
-	}
-
-	partIdx, err := iobject.GetIndexAttribute(obj, object.AttributeECPartIndex)
-	if err != nil {
-		return PartInfo{}, fmt.Errorf("invalid index attribute %s: %w", object.AttributeECPartIndex, err)
-	}
-
-	if ruleIdx < 0 {
-		if partIdx >= 0 {
-			return PartInfo{}, fmt.Errorf("%s attribute is set while %s is not", object.AttributeECPartIndex, object.AttributeECRuleIndex)
-		}
-		if require {
-			return PartInfo{}, fmt.Errorf("missing %s attribute", object.AttributeECRuleIndex)
-		}
-	} else if partIdx < 0 {
-		return PartInfo{}, fmt.Errorf("%s attribute is set while %s is not", object.AttributeECRuleIndex, object.AttributeECPartIndex)
-	}
-
-	return PartInfo{
-		RuleIndex: ruleIdx,
-		Index:     partIdx,
-	}, nil
-}
-
 // FormObjectForECPart forms object for EC part produced from given parent object.
 func FormObjectForECPart(signer neofscrypto.Signer, parent object.Object, part []byte, partInfo PartInfo) (object.Object, error) {
 	return FormObjectForECPartWithHash(signer, parent, part, sha256.Sum256(part), partInfo)
@@ -73,6 +29,19 @@ func FormObjectForECPart(signer neofscrypto.Signer, parent object.Object, part [
 // given SHA-256 hash of the part (e.g. returned by [Encode]) as the payload
 // checksum instead of calculating it.
 func FormObjectForECPartWithHash(signer neofscrypto.Signer, parent object.Object, part []byte, partHash [sha256.Size]byte, partInfo PartInfo) (object.Object, error) {
+	if partInfo.RuleIndex < 0 {
+		return object.Object{}, fmt.Errorf("negative rule index %d", partInfo.RuleIndex)
+	}
+	if int64(partInfo.RuleIndex) > math.MaxUint32 {
+		return object.Object{}, fmt.Errorf("rule index %d overflows uint32", partInfo.RuleIndex)
+	}
+	if partInfo.Index < 0 {
+		return object.Object{}, fmt.Errorf("negative part index %d", partInfo.Index)
+	}
+	if int64(partInfo.Index) > math.MaxUint32 {
+		return object.Object{}, fmt.Errorf("part index %d overflows uint32", partInfo.Index)
+	}
+
 	var obj object.Object
 	obj.SetVersion(parent.Version())
 	obj.SetContainerID(parent.GetContainerID())
@@ -81,8 +50,7 @@ func FormObjectForECPartWithHash(signer neofscrypto.Signer, parent object.Object
 	obj.SetType(object.TypeRegular)
 
 	obj.SetParent(&parent)
-	iobject.SetIntAttribute(&obj, object.AttributeECRuleIndex, partInfo.RuleIndex)
-	iobject.SetIntAttribute(&obj, object.AttributeECPartIndex, partInfo.Index)
+	obj.SetECPartInfo(object.NewECPartInfo(uint32(partInfo.RuleIndex), uint32(partInfo.Index)))
 
 	obj.SetPayload(part)
 	obj.SetPayloadSize(uint64(len(part)))
@@ -140,11 +108,4 @@ func decodeUint8StringToInt(s string) (int, error) {
 		return 0, err
 	}
 	return int(n), nil
-}
-
-// ObjectWithAttributes checks whether obj contains at least one EC attribute.
-func ObjectWithAttributes(obj object.Object) bool {
-	return slices.ContainsFunc(obj.Attributes(), func(a object.Attribute) bool {
-		return strings.HasPrefix(a.Key(), object.AttributeECPrefix)
-	})
 }

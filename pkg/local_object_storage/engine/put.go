@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	iec "github.com/nspcc-dev/neofs-node/internal/ec"
 	ierrors "github.com/nspcc-dev/neofs-node/internal/errors"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/shard"
@@ -99,7 +98,7 @@ func (e *StorageEngine) preprocessPutLocked(addr oid.Address) error {
 
 func (e *StorageEngine) sortShardsForPut(hdr object.Object) ([]shardWrapper, error) {
 	var shs []shardWrapper
-	if iec.ObjectWithAttributes(hdr) {
+	if _, isECPart := hdr.GetECPartInfo(); isECPart {
 		shs = e.sortShardsFn(e, hdr.GetParentID())
 	} else {
 		shs = e.sortShardsFn(e, hdr.GetID())
