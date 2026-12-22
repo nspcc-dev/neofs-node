@@ -43,8 +43,9 @@ type Option func(*cfg)
 type cfg struct {
 	boltOptions *bbolt.Options // optional
 
-	boltBatchSize  int
-	boltBatchDelay time.Duration
+	boltBatchSize     int
+	boltBatchDelay    time.Duration
+	boltMinBatchDelay time.Duration
 
 	searchIterationLimit uint64
 
@@ -138,6 +139,16 @@ func WithMaxBatchDelay(d time.Duration) Option {
 		if d != 0 {
 			c.boltBatchDelay = d
 		}
+	}
+}
+
+// WithMinBatchDelay returns option to specify the lower bound of the batch
+// delay. If it is positive and less than the maximum one, the delay is adapted
+// to the load within these bounds. Otherwise, the maximum delay is always used.
+// This option is missing from `bbolt.Options` but is set right after DB is open.
+func WithMinBatchDelay(d time.Duration) Option {
+	return func(c *cfg) {
+		c.boltMinBatchDelay = d
 	}
 }
 

@@ -65,6 +65,7 @@ func sanityCheck(cmd *cobra.Command, _ []string) error {
 			meta.WithPermissions(metaCfg.Perm),
 			meta.WithMaxBatchSize(int(metaCfg.MaxBatchSize)),
 			meta.WithMaxBatchDelay(metaCfg.MaxBatchDelay),
+			meta.WithMinBatchDelay(metaCfg.MinBatchDelay),
 			meta.WithBoltDBOptions(&bbolt.Options{Timeout: time.Second}),
 			meta.WithLogger(zap.NewNop()),
 			meta.WithEpochState(epochState{}),

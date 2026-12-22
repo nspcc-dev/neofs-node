@@ -4,6 +4,7 @@ Changelog for NeoFS Node
 ## [Unreleased]
 
 ### Added
+- `metabase.min_batch_delay` SN config option enabling adaptive metabase batch delay
 
 ### Fixed
 

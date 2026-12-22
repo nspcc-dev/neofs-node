@@ -20,6 +20,7 @@ type Metabase struct {
 	Perm                 fs.FileMode   `mapstructure:"perm"`
 	MaxBatchSize         internal.Size `mapstructure:"max_batch_size"`
 	MaxBatchDelay        time.Duration `mapstructure:"max_batch_delay"`
+	MinBatchDelay        time.Duration `mapstructure:"min_batch_delay"`
 	SearchIterationLimit *int          `mapstructure:"search_iteration_limit"`
 }
 
@@ -35,6 +36,9 @@ func (m *Metabase) Normalize(def Metabase) {
 	m.MaxBatchSize.Check(def.MaxBatchSize, 0)
 	if m.MaxBatchDelay <= 0 && def.MaxBatchDelay > 0 {
 		m.MaxBatchDelay = def.MaxBatchDelay
+	}
+	if m.MinBatchDelay <= 0 && def.MinBatchDelay > 0 {
+		m.MinBatchDelay = def.MinBatchDelay
 	}
 	if m.SearchIterationLimit == nil {
 		if def.SearchIterationLimit != nil {

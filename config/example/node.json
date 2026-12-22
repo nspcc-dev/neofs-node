@@ -135,6 +135,7 @@
           "perm": "0644",
           "max_batch_size": 100,
           "max_batch_delay": "10ms",
+          "min_batch_delay": "1ms",
           "search_iteration_limit": 0
         },
         "blobstor": {
@@ -161,6 +162,7 @@
           "perm": "0644",
           "max_batch_size": 200,
           "max_batch_delay": "20ms",
+          "min_batch_delay": "2ms",
           "search_iteration_limit": 5000
         },
         "blobstor": {

@@ -117,6 +117,7 @@ func openEngine(readOnly bool) (*engine.StorageEngine, error) {
 				meta.WithPermissions(shCfg.Metabase.Perm),
 				meta.WithMaxBatchSize(int(shCfg.Metabase.MaxBatchSize)),
 				meta.WithMaxBatchDelay(shCfg.Metabase.MaxBatchDelay),
+				meta.WithMinBatchDelay(shCfg.Metabase.MinBatchDelay),
 				meta.WithBoltDBOptions(&bbolt.Options{
 					Timeout: time.Second,
 				}),

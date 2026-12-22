@@ -58,6 +58,7 @@ func (db *DB) openBolt() error {
 		return fmt.Errorf("can't open boltDB database: %w", err)
 	}
 	db.boltDB.MaxBatchDelay = db.boltBatchDelay
+	db.boltDB.MinBatchDelay = db.boltMinBatchDelay
 	db.boltDB.MaxBatchSize = db.boltBatchSize
 
 	db.log.Debug("opened boltDB instance for Metabase")
