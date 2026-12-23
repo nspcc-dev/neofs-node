@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -17,6 +18,8 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/sys/unix"
 )
+
+const iovMax = 1024 // $ getconf IOV_MAX
 
 var (
 	errIncompleteLinuxWrite = errors.New("incomplete unix write")
@@ -355,10 +358,14 @@ func linuxWrite(fd int, data []byte) (int, error) {
 }
 
 func linuxWriteBuffers(fd int, bs [][]byte) (int, error) {
-	n, err := unix.Writev(fd, bs)
-	if err != nil {
-		_ = unix.Close(fd)
-		return n, newLinuxWriteError(err)
+	var n int
+	for iovs := range slices.Chunk(bs, iovMax) {
+		n2, err := unix.Writev(fd, iovs)
+		n += n2
+		if err != nil {
+			_ = unix.Close(fd)
+			return n, newLinuxWriteError(err)
+		}
 	}
 	var dataLen int
 	for i := range bs {
