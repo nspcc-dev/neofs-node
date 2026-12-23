@@ -216,8 +216,6 @@ func (c *cache) flushScheduler() {
 				flushB      bool
 			)
 
-			c.flushObjs.Store(addr, struct{}{})
-
 			flushB = addrs[addr] > c.maxFlushBatchThreshold && len(b) != 0
 			for !handledAddr || flushB {
 				if flushB {
@@ -233,14 +231,19 @@ func (c *cache) flushScheduler() {
 						break addrLoop
 					case c.flushCh <- b:
 					case <-c.closeCh:
+						for _, queued := range b {
+							c.flushObjs.Delete(queued)
+						}
 						return
 					}
-					b = sortedAddrs[i:i]
 					bs = 0
+					if handledAddr {
+						b = sortedAddrs[i+1 : i+1]
+						break
+					}
+					b = sortedAddrs[i:i]
 				}
-				if handledAddr {
-					break
-				}
+				c.flushObjs.Store(addr, struct{}{})
 				b = b[:len(b)+1]
 				bs += addrs[addr]
 				handledAddr = true
