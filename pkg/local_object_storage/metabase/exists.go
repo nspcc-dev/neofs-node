@@ -65,6 +65,34 @@ func (db *DB) Exists(addr oid.Address, ignoreExpiration bool) (bool, error) {
 	return exists, err
 }
 
+// ExistsRedundant is [DB.Exists] without ignoring expiration that also tells
+// whether addr has a [GarbageMarkRedundant] mark of its own. The mark does not
+// need the object: it is reported with any existence result, an error included.
+func (db *DB) ExistsRedundant(addr oid.Address) (exists bool, redundant bool, err error) {
+	db.modeMtx.RLock()
+	defer db.modeMtx.RUnlock()
+
+	if db.mode.NoMetabase() {
+		return false, false, ErrDegradedMode
+	}
+
+	var (
+		currEpoch = db.epochState.CurrentEpoch()
+		currTime  = db.now().Unix()
+	)
+	err = db.boltDB.View(func(tx *bbolt.Tx) error {
+		if metaBucket := tx.Bucket(metaBucketKey(addr.Container())); metaBucket != nil {
+			redundant = bytes.Equal(metaBucket.Get(mkGarbageKey(addr.Object())), redundantGarbageMark)
+		}
+
+		exists, err = db.exists(tx, addr, currEpoch, currTime, true)
+
+		return err
+	})
+
+	return exists, redundant, err
+}
+
 // If checkParent is set and referenced object is a parent of some stored objects, exists returns [ParentError] wrapping:
 // - [object.SplitInfoError] wrapping [object.SplitInfo] collected from parts if object is split;
 // - [ErrParts] if object is EC.

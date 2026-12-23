@@ -109,8 +109,18 @@ func (e *StorageEngine) sortShardsForPut(hdr object.Object) ([]shardWrapper, err
 	return shs, nil
 }
 
-func (e *StorageEngine) checkExistsOnShard(sh shardWrapper, addr oid.Address) error {
-	exists, err := sh.shardIface.Exists(addr, false)
+// With unmark, the removal of the object from sh as redundant is cancelled
+// along the way, see [shard.Shard.UnmarkRedundant].
+func (e *StorageEngine) checkExistsOnShard(sh shardWrapper, addr oid.Address, unmark bool) error {
+	var (
+		exists bool
+		err    error
+	)
+	if unmark {
+		exists, err = sh.UnmarkRedundant(addr)
+	} else {
+		exists, err = sh.shardIface.Exists(addr, false)
+	}
 	if err != nil {
 		e.log.Warn("object put: check object existence",
 			zap.Stringer("addr", addr),
@@ -135,7 +145,17 @@ func (e *StorageEngine) checkExistsOnShard(sh shardWrapper, addr oid.Address) er
 // putToShard puts object to sh.
 // Returns error from shard put or errExists (if object is already stored there).
 func (e *StorageEngine) putToShard(sh shardWrapper, addr oid.Address, obj *object.Object, objBin []byte) error {
-	err := e.checkExistsOnShard(sh, addr)
+	return e.putToShardInt(sh, addr, obj, objBin, false)
+}
+
+// forcePutToShard is putToShard for an object that has to stay on sh: its
+// removal from sh as redundant, if any, is cancelled first.
+func (e *StorageEngine) forcePutToShard(sh shardWrapper, addr oid.Address, obj *object.Object) error {
+	return e.putToShardInt(sh, addr, obj, nil, true)
+}
+
+func (e *StorageEngine) putToShardInt(sh shardWrapper, addr oid.Address, obj *object.Object, objBin []byte, unmark bool) error {
+	err := e.checkExistsOnShard(sh, addr, unmark)
 	if err != nil {
 		return err
 	}
@@ -290,7 +310,7 @@ func (e *StorageEngine) InitPut(_ context.Context, hdr object.Object, hdrLen uin
 	}
 
 	for _, sh := range shs {
-		err = e.checkExistsOnShard(sh, addr)
+		err = e.checkExistsOnShard(sh, addr, false)
 		if err != nil {
 			if errors.Is(err, ierrors.ErrObjectExists) {
 				return nil, nil, ierrors.ErrObjectExists

@@ -24,7 +24,9 @@ var errMustHaveTwoShards = errors.New("must have at least 1 spare shard")
 
 // Evacuate moves data from a set of given shards to other shards available to
 // this engine (so at least one shard must be available unless faultHandler is
-// given). Shards being moved must be in read-only mode. Will return an error
+// given). Shards being moved must be in read-only mode. A shard takes an object
+// only if the object's mark as redundant on it, if any, can be cancelled, which
+// needs its metabase. Will return an error
 // if unable to get an object unless ignoreErrors is set to true. If unable
 // to put an object into any of the provided shards invokes faultHandler
 // (if provided, fails otherwise) which can return its own error to abort
@@ -116,7 +118,9 @@ mainLoop:
 					if _, ok := shardMap[shards[j].ID().String()]; ok {
 						continue
 					}
-					err = e.putToShard(shards[j], addr, obj, nil)
+					// The copy on this shard is the one that stays. It can be marked for
+					// removal as redundant to the one being evacuated.
+					err = e.forcePutToShard(shards[j], addr, obj)
 					if err == nil {
 						e.log.Debug("object is moved to another shard",
 							zap.String("from", sidList[n]),
@@ -131,7 +135,7 @@ mainLoop:
 						continue loop
 					}
 
-					e.log.Debug("could not put to shard, trying another", zap.Stringer("shard", shards[j].ID()))
+					e.log.Debug("could not put to shard, trying another", zap.Stringer("shard", shards[j].ID()), zap.Error(err))
 				}
 
 				if faultHandler == nil {

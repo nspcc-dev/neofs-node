@@ -2,6 +2,7 @@ package shard
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -102,4 +103,44 @@ func (s *Shard) flushRedundant() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// UnmarkRedundant takes the object out of the queue of redundant objects,
+// removes its redundant mark from the metabase if it has one there, and tells
+// whether the shard has the object, with the errors of [Shard.Exists]. Marks of
+// other kinds and the marks of a parent stay. A shard that cannot remove the
+// mark returns an error: one in read-only mode with the mark in its metabase,
+// or one without a metabase.
+//
+// A GC pass that is removing garbage is waited for: it has selected its
+// objects before and removes them whether their mark is cancelled or not. So a
+// copy that is reported after the call is not removed for a mark that was
+// there before it.
+func (s *Shard) UnmarkRedundant(addr oid.Address) (bool, error) {
+	s.m.RLock()
+	defer s.m.RUnlock()
+
+	if s.info.Mode.NoMetabase() {
+		return false, ErrDegradedMode
+	}
+
+	s.removalMtx.Lock()
+	defer s.removalMtx.Unlock()
+
+	s.redundant.remove(addr.Container(), []oid.ID{addr.Object()})
+
+	exists, redundant, err := s.metaBase.ExistsRedundant(addr)
+	if redundant {
+		if s.info.Mode.ReadOnly() {
+			return false, ErrReadOnlyMode
+		}
+
+		diff, err := s.metaBase.UnmarkRedundant(addr)
+		if err != nil {
+			return false, fmt.Errorf("metabase: %w", err)
+		}
+		s.applyCountersDiff(addr.Container(), diff)
+	}
+
+	return exists, err
 }

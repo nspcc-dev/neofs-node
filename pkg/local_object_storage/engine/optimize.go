@@ -52,7 +52,9 @@ func (e *StorageEngine) OptimizeShardLocation(_ context.Context, addr oid.Addres
 		return false, nil
 	}
 
-	exists, err := target.Exists(addr, false)
+	// The copy on the preferred shard is the one to keep. It can be marked as
+	// redundant itself, to a copy on a shard that was preferred before.
+	exists, err := target.UnmarkRedundant(addr)
 	if err != nil && !errors.Is(err, apistatus.ErrObjectNotFound) {
 		return false, err
 	}
@@ -97,6 +99,10 @@ func (e *StorageEngine) OptimizeShardLocation(_ context.Context, addr oid.Addres
 				zap.String("source_shard", sourceShardID),
 				zap.String("target_shard", targetID))
 		}
+	}
+
+	if target.GetMode().ReadOnly() {
+		return moved, nil
 	}
 
 	for _, sourceID := range shardIDs {
