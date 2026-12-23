@@ -8,7 +8,9 @@ import (
 
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
+	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
 	oidtest "github.com/nspcc-dev/neofs-sdk-go/object/id/test"
 	protoobject "github.com/nspcc-dev/neofs-sdk-go/proto/object"
 	iprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
@@ -57,6 +59,40 @@ func TestSendPutResponse(t *testing.T) {
 			require.Equal(t, tc.wantVersion, meta.GetVersion())
 			require.EqualValues(t, protostatus.InternalServerError, meta.GetStatus().GetCode())
 			require.Equal(t, closeErr.Error(), meta.GetStatus().GetMessage())
+		})
+	}
+}
+
+func TestIncompletePutResponse(t *testing.T) {
+	var inc apistatus.Incomplete
+	inc.SetMessage("failed to place child")
+	for _, tc := range []struct {
+		name string
+		id   *refs.ObjectID
+		code uint32
+	}{
+		{"write failed", nil, protostatus.InternalServerError},
+		{"close failed", oid.ID{}.ProtoMessage(), protostatus.InternalServerError},
+		{"parent ID available", oidtest.ID().ProtoMessage(), protostatus.IncompleteSuccess},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var s Server
+			var stream putResponseStream
+			var resp *protoobject.PutResponse
+			if tc.id != nil {
+				resp = &protoobject.PutResponse{Body: &protoobject.PutResponse_Body{ObjectId: tc.id}}
+			}
+			require.NoError(t, s.sendPutResponse(&stream, resp, &inc, nil))
+			require.Len(t, stream.responses, 1)
+			got := stream.responses[0]
+			status := got.GetMetaHeader().GetStatus()
+			require.Equal(t, tc.code, status.GetCode())
+			require.Equal(t, "failed to place child", status.GetMessage())
+			if tc.code == protostatus.IncompleteSuccess {
+				require.Equal(t, tc.id, got.GetBody().GetObjectId())
+			} else {
+				require.Nil(t, got.GetBody())
+			}
 		})
 	}
 }

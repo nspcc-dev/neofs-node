@@ -20,6 +20,7 @@ import (
 	"github.com/nspcc-dev/neofs-sdk-go/session/v2"
 	"github.com/nspcc-dev/neofs-sdk-go/user"
 	"go.uber.org/zap"
+	"golang.org/x/sync/semaphore"
 )
 
 // PaymentChecker defines interface that must keep container's payment status
@@ -118,7 +119,8 @@ type cfg struct {
 
 	maxSizeSrc MaxSizeSource
 
-	localStore ObjectStorage
+	localStore  ObjectStorage
+	childBudget *semaphore.Weighted
 
 	cnrSrc containercore.Source
 
@@ -144,9 +146,13 @@ type cfg struct {
 	nnsResolver session.NNSResolver
 }
 
+// Limit the extra encoded payload to eight default-size children before parity.
+const maxPendingChildBytes = 512 << 20
+
 func defaultCfg() *cfg {
 	return &cfg{
-		log: zap.L(),
+		log:         zap.L(),
+		childBudget: semaphore.NewWeighted(maxPendingChildBytes),
 	}
 }
 

@@ -280,6 +280,17 @@ func (t *distributedTarget) Write(p []byte) (n int, err error) {
 	return len(p), nil
 }
 
+func (t *distributedTarget) resetECParts() {
+	t.payloadAlreadyRead = false
+	t.objectPayload = nil
+	if len(t.encodedECParts) > 0 && len(t.encodedECParts[0]) > 0 {
+		// EC parts share memory, so only one slice can be reused.
+		putPayload(t.encodedECParts[0][0])
+	}
+	t.encodedECParts = nil
+	t.encodedECHashes = nil
+}
+
 func (t *distributedTarget) Close() (oid.ID, error) {
 	defer func() {
 		if len(t.encodedObject.b) > 0 {
@@ -287,14 +298,7 @@ func (t *distributedTarget) Close() (oid.ID, error) {
 		}
 		t.encodedObject.b = nil
 		t.resetMetaCollection()
-		t.payloadAlreadyRead = false
-		if len(t.encodedECParts) > 0 && len(t.encodedECParts[0]) > 0 {
-			// encoded EC parts share memory, so only a single
-			// slice can be reused
-			putPayload(t.encodedECParts[0][0])
-		}
-		t.encodedECParts = nil
-		t.encodedECHashes = nil
+		t.resetECParts()
 		t.replicateV2InitRequest.reset()
 	}()
 
