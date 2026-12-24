@@ -58,7 +58,9 @@ func (e *StorageEngine) Put(ctx context.Context, obj *object.Object, objBin []by
 	switch obj.Type() {
 	case object.TypeTombstone, object.TypeLock, object.TypeLink:
 		// Broadcast object to ALL shards to ensure availability everywhere.
-		return e.broadcastObject(ctx, obj, objBin)
+		return e.broadcastObjectFunc(ctx, *obj, func(sh shardWrapper, addr oid.Address) error {
+			return e.putToShard(sh, addr, obj, objBin)
+		})
 	default:
 	}
 
@@ -148,6 +150,21 @@ func (e *StorageEngine) putToShard(sh shardWrapper, addr oid.Address, obj *objec
 	return err
 }
 
+// TODO: more shareable with Put.
+func (e *StorageEngine) putChunkedToShard(sh shardWrapper, addr oid.Address, hdr object.Object, hdrBin []byte, payloadChunks [][]byte) error {
+	err := e.checkExistsOnShard(sh, addr)
+	if err != nil {
+		return err
+	}
+
+	err = sh.PutChunked(hdr, hdrBin, payloadChunks)
+	if err != nil {
+		e.handleShardPutError(sh, err)
+	}
+
+	return err
+}
+
 func (e *StorageEngine) handleShardPutError(sh shardWrapper, err error) {
 	if errors.Is(err, shard.ErrReadOnlyMode) || errors.Is(err, blobstor.ErrReadOnly) || errors.Is(err, blobstor.ErrNoSpace) {
 		e.log.Warn("could not put object to shard",
@@ -158,27 +175,28 @@ func (e *StorageEngine) handleShardPutError(sh shardWrapper, err error) {
 	e.reportShardError(sh, "could not put object to shard", err)
 }
 
-// broadcastObject stores object on ALL shards to ensure it's available everywhere.
-func (e *StorageEngine) broadcastObject(ctx context.Context, obj *object.Object, objBin []byte) error {
+// broadcastObjectFunc calls shardFn with address from hdr on ALL shards to
+// ensure it's available everywhere.
+func (e *StorageEngine) broadcastObjectFunc(ctx context.Context, hdr object.Object, shardFn func(sh shardWrapper, addr oid.Address) error) error {
 	var (
 		allShards  = e.unsortedShards()
-		addr       = obj.Address()
+		addr       = hdr.Address()
 		goodShards = make([]shardWrapper, 0, len(allShards))
 		lastError  error
 		isFatal    bool
 	)
 
 	e.log.Debug("broadcasting object to all shards",
-		zap.Stringer("type", obj.Type()),
+		zap.Stringer("type", hdr.Type()),
 		zap.Stringer("addr", addr),
-		zap.Stringer("associated", obj.AssociatedObject()),
+		zap.Stringer("associated", hdr.AssociatedObject()),
 		zap.Int("shard_count", len(allShards)))
 
 	// Each write waits for its shard's disk: do them at the same time.
 	errs := make([]error, len(allShards))
 	var wg sync.WaitGroup
 	for i, sh := range allShards {
-		wg.Go(func() { errs[i] = e.putToShard(sh, addr, obj, objBin) })
+		wg.Go(func() { errs[i] = shardFn(sh, addr) })
 	}
 	wg.Wait()
 
@@ -188,14 +206,14 @@ func (e *StorageEngine) broadcastObject(ctx context.Context, obj *object.Object,
 			goodShards = append(goodShards, sh)
 			if errors.Is(err, ierrors.ErrObjectExists) {
 				e.log.Debug("object already exists on shard during broadcast",
-					zap.Stringer("type", obj.Type()),
-					zap.Stringer("associated", obj.AssociatedObject()),
+					zap.Stringer("type", hdr.Type()),
+					zap.Stringer("associated", hdr.AssociatedObject()),
 					zap.Stringer("shard", sh.ID()),
 					zap.Stringer("addr", addr))
 			} else {
 				e.log.Debug("successfully put object on shard during broadcast",
-					zap.Stringer("type", obj.Type()),
-					zap.Stringer("associated", obj.AssociatedObject()),
+					zap.Stringer("type", hdr.Type()),
+					zap.Stringer("associated", hdr.AssociatedObject()),
 					zap.Stringer("shard", sh.ID()),
 					zap.Stringer("addr", addr))
 			}
@@ -213,17 +231,17 @@ func (e *StorageEngine) broadcastObject(ctx context.Context, obj *object.Object,
 		}
 
 		e.log.Warn("failed to put object on shard during broadcast",
-			zap.Stringer("type", obj.Type()),
+			zap.Stringer("type", hdr.Type()),
 			zap.Stringer("shard", sh.ID()),
 			zap.Stringer("addr", addr),
-			zap.Stringer("associated", obj.AssociatedObject()),
+			zap.Stringer("associated", hdr.AssociatedObject()),
 			zap.Error(err))
 	}
 
 	e.log.Debug("object broadcast completed",
-		zap.Stringer("type", obj.Type()),
+		zap.Stringer("type", hdr.Type()),
 		zap.Stringer("addr", addr),
-		zap.Stringer("associated", obj.AssociatedObject()),
+		zap.Stringer("associated", hdr.AssociatedObject()),
 		zap.Error(lastError),
 		zap.Bool("isFatal", isFatal),
 		zap.Int("success_count", len(goodShards)),
@@ -243,7 +261,7 @@ func (e *StorageEngine) broadcastObject(ctx context.Context, obj *object.Object,
 	}
 
 	if isFatal || len(goodShards) == 0 {
-		return fmt.Errorf("failed to broadcast %s object to any shard, last error: %w", obj.Type(), lastError)
+		return fmt.Errorf("failed to broadcast %s object to any shard, last error: %w", hdr.Type(), lastError)
 	}
 
 	return nil
@@ -401,4 +419,51 @@ func (x *payloadWriteStream) finish() {
 
 func newPutAllShardsError(err error) error {
 	return fmt.Errorf("%w: %w", errPutShard, err)
+}
+
+// PutChunked works like [StorageEngine.Put] but accepts required header binary
+// and chunked payload.
+// TODO: more shareable with Put.
+func (e *StorageEngine) PutChunked(ctx context.Context, hdr object.Object, hdrBin []byte, payloadChunks [][]byte) error {
+	if e.metrics != nil {
+		// TODO: another metric?
+		defer elapsed(e.metrics.AddPutDuration)()
+	}
+
+	e.blockMtx.RLock()
+	defer e.blockMtx.RUnlock()
+
+	addr := hdr.Address()
+
+	err := e.preprocessPutLocked(addr)
+	if err != nil {
+		if errors.Is(err, ierrors.ErrObjectExists) {
+			return nil
+		}
+		return err
+	}
+
+	// API 2.18+ system objects handling
+	switch hdr.Type() {
+	case object.TypeTombstone, object.TypeLock, object.TypeLink:
+		// Broadcast object to ALL shards to ensure availability everywhere.
+		return e.broadcastObjectFunc(ctx, hdr, func(sh shardWrapper, addr oid.Address) error {
+			return e.putChunkedToShard(sh, addr, hdr, hdrBin, payloadChunks)
+		})
+	default:
+	}
+
+	shs, err := e.sortShardsForPut(hdr)
+	if err != nil {
+		return err
+	}
+
+	for _, sh := range shs {
+		err = e.putChunkedToShard(sh, addr, hdr, hdrBin, payloadChunks)
+		if err == nil || errors.Is(err, ierrors.ErrObjectExists) {
+			return nil
+		}
+	}
+
+	return newPutAllShardsError(err)
 }

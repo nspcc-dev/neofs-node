@@ -2,9 +2,13 @@ package fstree
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"math"
+
+	objectwire "github.com/nspcc-dev/neofs-node/internal/object"
+	iprotobuf "github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
 )
 
 type nopReadCloser struct{}
@@ -142,4 +146,14 @@ func (l *limitedFileReader) Seek(offset int64, whence int) (int64, error) {
 		l.limit -= offset
 	}
 	return 0, err
+}
+
+func makePayloadTag(payloadLen uint64) []byte {
+	payloadTagLen := objectwire.CalculatePayloadFieldTagLength(payloadLen)
+	payloadTag := make([]byte, payloadTagLen)
+	payloadTag[0] = iprotobuf.TagBytes4
+	if n := binary.PutUvarint(payloadTag[1:], payloadLen); n != payloadTagLen-1 {
+		panic(fmt.Errorf("calculated %d varint bytes for %d but written %d", payloadTagLen-1, payloadTagLen, n))
+	}
+	return payloadTag
 }

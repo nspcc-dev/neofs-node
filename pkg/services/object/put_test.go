@@ -12,12 +12,10 @@ import (
 	"math"
 	"math/big"
 	"net"
-	"slices"
 	"testing"
 	"time"
 
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
-	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
 	"github.com/nspcc-dev/neofs-node/pkg/network/peerauth"
 	objectsvc "github.com/nspcc-dev/neofs-node/pkg/services/object"
 	putsvc "github.com/nspcc-dev/neofs-node/pkg/services/object/put"
@@ -151,28 +149,6 @@ func (m mockedPayments) UnpaidSince(cID cid.ID) (unpaidFromEpoch int64, err erro
 	return -1, nil
 }
 
-type objectWriteCloser object.Object
-
-func (o *objectWriteCloser) Write(p []byte) (n int, err error) {
-	obj := (*object.Object)(o)
-	obj.SetPayload(slices.Concat(obj.Payload(), p))
-	return len(p), nil
-}
-
-func (o *objectWriteCloser) WriteBuffers(bs [][]byte) (int, error) {
-	var n int
-	for i := range bs {
-		n2, err := o.Write(bs[i])
-		n += n2
-		if err != nil {
-			return n, err
-		}
-	}
-	return n, nil
-}
-
-func (o *objectWriteCloser) Close() error { return nil }
-
 type mockedObjectStorage struct {
 	lastObj *object.Object
 	err     error
@@ -181,17 +157,6 @@ type mockedObjectStorage struct {
 func (m *mockedObjectStorage) Put(_ context.Context, obj *object.Object, _ []byte) error {
 	m.lastObj = obj
 	return m.err
-}
-
-func (m *mockedObjectStorage) InitPut(_ context.Context, hdr object.Object, hdrLen uint64, hdrW io.WriterTo) (blobstor.PutStream, func(), error) {
-	m.lastObj = new(object.Object)
-	hdr.CopyTo(m.lastObj)
-
-	if m.err != nil {
-		return nil, nil, m.err
-	}
-
-	return (*objectWriteCloser)(m.lastObj), nil, nil
 }
 
 func (m *mockedObjectStorage) IsLocked(context.Context, oid.Address) (bool, error) {

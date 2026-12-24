@@ -16,6 +16,7 @@ import (
 	"time"
 
 	objectwire "github.com/nspcc-dev/neofs-node/internal/object"
+	islices "github.com/nspcc-dev/neofs-node/internal/slices"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/util/logicerr"
 	"github.com/nspcc-dev/neofs-node/pkg/util"
@@ -72,16 +73,16 @@ type Info struct {
 
 // writer is an internal FS writing interface.
 type writer interface {
-	writeData(oid.ID, string, []byte) error
+	writeData(oid.ID, string, [][]byte) error
 	initWriteData(filePath string) (blobstor.PutStream, func(), error)
 	finalize() error
 	writeBatch([]writeDataUnit) error
 }
 
 type writeDataUnit struct {
-	id   oid.ID
-	path string
-	data []byte
+	id         oid.ID
+	path       string
+	dataChunks [][]byte
 }
 
 const (
@@ -539,7 +540,6 @@ func (t *FSTree) getPath(addr oid.Address) (string, error) {
 // If the device runs out of space, InitPut or resulting stream calls return
 // [blobstor.ErrNoSpace].
 func (t *FSTree) InitPut(addr oid.Address, headerLen uint64, payloadLen uint64, headerW io.WriterTo) (blobstor.PutStream, func(), error) {
-	payloadTagLen := objectwire.CalculatePayloadFieldTagLength(payloadLen)
 
 	var stream blobstor.PutStream
 	var abortFn func()
@@ -562,11 +562,7 @@ func (t *FSTree) InitPut(addr oid.Address, headerLen uint64, payloadLen uint64, 
 		return stream, abortFn, nil
 	}
 
-	payloadTag := make([]byte, payloadTagLen)
-	payloadTag[0] = iprotobuf.TagBytes4
-	if n := binary.PutUvarint(payloadTag[1:], payloadLen); n != payloadTagLen-1 {
-		panic(fmt.Errorf("calculated %d varint bytes for %d but written %d", payloadTagLen-1, payloadTagLen, n))
-	}
+	payloadTag := makePayloadTag(payloadLen)
 
 	_, err = stream.Write(payloadTag)
 	if err != nil {
@@ -581,7 +577,30 @@ func (t *FSTree) InitPut(addr oid.Address, headerLen uint64, payloadLen uint64, 
 // Use [FSTree.InitPut] for streaming write.
 func (t *FSTree) Put(addr oid.Address, data []byte) error {
 	return t.putFunc(addr, len(data) == 0, func(id oid.ID, filePath string) error {
-		return t.writer.writeData(id, filePath, data)
+		return t.writer.writeData(id, filePath, [][]byte{data})
+	})
+}
+
+// TODO: docs.
+// TODO: more shareable with Put.
+func (t *FSTree) PutChunked(addr oid.Address, hdrBin []byte, payloadChunks [][]byte) error {
+	if len(hdrBin) == 0 {
+		return errors.New("empty header binary")
+	}
+
+	payloadLen := islices.TwoDimSliceElementCount(payloadChunks)
+
+	objLen := objectwire.CalculateConcatProtobufLength(uint64(len(hdrBin)), uint64(payloadLen))
+
+	return t.putFunc(addr, objLen == 0, func(id oid.ID, filePath string) error {
+		var dataChunks [][]byte
+		if payloadLen == 0 {
+			dataChunks = [][]byte{hdrBin}
+		} else {
+			payloadTag := makePayloadTag(uint64(payloadLen))
+			dataChunks = append([][]byte{hdrBin, payloadTag}, payloadChunks...)
+		}
+		return t.writer.writeData(id, filePath, dataChunks)
 	})
 }
 
@@ -622,9 +641,9 @@ func (t *FSTree) PutBatch(objs map[oid.Address][]byte) error {
 			return fmt.Errorf("mkdirall for %q: %w", p, err)
 		}
 		writeDataUnits = append(writeDataUnits, writeDataUnit{
-			id:   addr.Object(),
-			path: p,
-			data: data,
+			id:         addr.Object(),
+			path:       p,
+			dataChunks: [][]byte{data},
 		})
 	}
 

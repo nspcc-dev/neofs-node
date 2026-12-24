@@ -6,9 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
 
-	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
 	"github.com/nspcc-dev/neofs-sdk-go/checksum"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
@@ -22,12 +20,8 @@ type ObjectStorage interface {
 	// Optional objBin parameter carries object encoded in a canonical NeoFS binary
 	// format.
 	Put(ctx context.Context, obj *object.Object, objBin []byte) error
-	// InitPut is a streaming alternative to Put.
-	//
-	// If object already exists, InitPut returns [ierrors.ErrObjectExists].
-	//
-	// The object must be of [object.TypeRegular] type.
-	InitPut(_ context.Context, hdr object.Object, hdrLen uint64, hdrW io.WriterTo) (blobstor.PutStream, func(), error)
+	// PutChunked is a Put alternative accepting chunked payload.
+	PutChunked(ctx context.Context, hdr object.Object, hdrBin []byte, payloadChunks [][]byte) error
 	// IsLocked must clarify object's lock status.
 	IsLocked(ctx context.Context, addr oid.Address) (bool, error)
 }

@@ -12,7 +12,6 @@ import (
 
 	"github.com/nspcc-dev/neo-go/pkg/core/transaction"
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
-	ierrors "github.com/nspcc-dev/neofs-node/internal/errors"
 	igrpc "github.com/nspcc-dev/neofs-node/internal/grpc"
 	iobject "github.com/nspcc-dev/neofs-node/internal/object"
 	islices "github.com/nspcc-dev/neofs-node/internal/slices"
@@ -737,39 +736,7 @@ func (t *distributedTarget) sendObject(ctx context.Context, hdr object.Object, h
 }
 
 func (t *distributedTarget) writeObjectLocally(ctx context.Context, hdr object.Object, hdrBin []byte, chunks [][]byte) error {
-	if hdr.Type() != object.TypeRegular {
-		if ln := islices.TwoDimSliceElementCount(chunks); ln > 0 {
-			var payload []byte
-			if len(chunks) == 1 {
-				payload = chunks[0]
-			} else {
-				payload = slices.Concat(chunks...)
-			}
-			hdr.SetPayload(payload)
-		}
-
-		err := t.localStorage.Put(ctx, &hdr, nil)
-		if err != nil {
-			return newLocalPutError(err)
-		}
-
-		return nil
-	}
-
-	stream, _, err := t.localStorage.InitPut(ctx, hdr, uint64(len(hdrBin)), bytesWriterTo(hdrBin))
-	if err != nil {
-		if errors.Is(err, ierrors.ErrObjectExists) {
-			return nil
-		}
-		return newLocalPutError(err)
-	}
-
-	_, err = stream.WriteBuffers(chunks)
-	if err != nil {
-		return newLocalPutError(err)
-	}
-
-	err = stream.Close()
+	err := t.localStorage.PutChunked(ctx, hdr, hdrBin, chunks)
 	if err != nil {
 		return newLocalPutError(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	iobject "github.com/nspcc-dev/neofs-node/internal/object"
+	islices "github.com/nspcc-dev/neofs-node/internal/slices"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
 	storagelog "github.com/nspcc-dev/neofs-node/pkg/local_object_storage/internal/log"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/util/logicerr"
@@ -178,4 +179,34 @@ func (x *objectPayloadWriteStream) abort() {
 func (x *objectPayloadWriteStream) finish() {
 	x.writeCache.metrics.submitFinishedInitPut(x.startTime)
 	x.aborted = true
+}
+
+// TODO: docs.
+// TODO: more shareable with Put.
+func (c *cache) PutChunked(addr oid.Address, hdrBin []byte, payloadChunks [][]byte) error {
+	c.modeMtx.RLock()
+	defer c.modeMtx.RUnlock()
+	if c.readOnly() {
+		return ErrReadOnly
+	}
+
+	if c.metrics.mr != nil {
+		// TODO: another metric?
+		defer elapsed(c.metrics.AddWCPutDuration)()
+	}
+
+	payloadLen := islices.TwoDimSliceElementCount(payloadChunks)
+
+	objLen := iobject.CalculateConcatProtobufLength(uint64(len(hdrBin)), uint64(payloadLen))
+
+	err := c.putFunc(objLen, func() error {
+		return c.fsTree.PutChunked(addr, hdrBin, payloadChunks)
+	})
+	if err != nil {
+		return err
+	}
+
+	c.handleSavedObject(addr, objLen)
+
+	return nil
 }

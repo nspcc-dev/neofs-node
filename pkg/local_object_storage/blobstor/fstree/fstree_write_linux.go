@@ -6,12 +6,14 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	islices "github.com/nspcc-dev/neofs-node/internal/slices"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/util/logicerr"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
@@ -155,22 +157,28 @@ func (b *syncBatch) wait() error {
 	return b.err
 }
 
-func (b *syncBatch) write(id oid.ID, p string, data []byte) error {
+func (b *syncBatch) write(id oid.ID, p string, dataChunks [][]byte) error {
 	var (
 		err  error
 		pref [combinedDataOff]byte
 	)
+
+	dataLen := islices.TwoDimSliceElementCount(dataChunks)
+	if uint64(dataLen) > math.MaxUint32 {
+		return fmt.Errorf("data len %d overflows uint32", dataLen)
+	}
+
 	pref[0] = combinedPrefix
 	copy(pref[combinedIDOff:], id[:])
-	binary.BigEndian.PutUint32(pref[combinedLengthOff:], uint32(len(data)))
+	binary.BigEndian.PutUint32(pref[combinedLengthOff:], uint32(dataLen))
 
-	n, err := unix.Writev(b.fd, [][]byte{pref[:], data})
+	n, err := unix.Writev(b.fd, slices.Concat([][]byte{pref[:]}, dataChunks))
 	if err != nil {
 		b.err = err
 		b.intSync()
 		return err
 	}
-	if n != len(pref)+len(data) {
+	if n != len(pref)+dataLen {
 		b.err = errors.New("incomplete write")
 		b.intSync()
 		return b.err
@@ -273,12 +281,14 @@ func (w *linuxWriter) initWriteData(filePath string) (blobstor.PutStream, func()
 	return stream, stream.abort, nil
 }
 
-func (w *linuxWriter) writeData(id oid.ID, p string, data []byte) error {
+func (w *linuxWriter) writeData(id oid.ID, p string, dataChunks [][]byte) error {
+	dataLen := islices.TwoDimSliceElementCount(dataChunks)
+
 	var err error
-	if len(data) > w.combinedSizeThreshold || w.combinedCountLimit < 2 {
-		err = w.writeFile(p, data)
+	if dataLen > w.combinedSizeThreshold || w.combinedCountLimit < 2 {
+		err = w.writeFile(p, dataChunks)
 	} else {
-		err = w.writeCombinedFile(id, p, data)
+		err = w.writeCombinedFile(id, p, dataChunks)
 	}
 	return convertLinuxError(err)
 }
@@ -290,7 +300,7 @@ func convertLinuxError(err error) error {
 	return err
 }
 
-func (w *linuxWriter) writeCombinedFile(id oid.ID, p string, data []byte) error {
+func (w *linuxWriter) writeCombinedFile(id oid.ID, p string, dataChunks [][]byte) error {
 	var err error
 	var sb *syncBatch
 
@@ -312,7 +322,7 @@ func (w *linuxWriter) writeCombinedFile(id oid.ID, p string, data []byte) error 
 	if err != nil {
 		return err
 	}
-	err = sb.write(id, p, data)
+	err = sb.write(id, p, dataChunks)
 	if err == nil && sb.cnt >= w.combinedCountLimit || sb.size >= w.combinedSizeLimit {
 		sb.intSync()
 	}
@@ -324,12 +334,13 @@ func (w *linuxWriter) writeCombinedFile(id oid.ID, p string, data []byte) error 
 	return sb.wait()
 }
 
-func (w *linuxWriter) writeFile(p string, data []byte) error {
+func (w *linuxWriter) writeFile(p string, dataChunks [][]byte) error {
 	fd, err := w.openFile(w.flags)
 	if err != nil {
 		return err
 	}
-	_, err = linuxWrite(fd, data)
+
+	_, err = linuxWriteBuffers(fd, dataChunks)
 	if err != nil {
 		return err
 	}
@@ -403,7 +414,7 @@ func (w *linuxWriter) writeBatch(objs []writeDataUnit) error {
 	}
 
 	for _, obj := range objs {
-		err = sb.write(obj.id, obj.path, obj.data)
+		err = sb.write(obj.id, obj.path, obj.dataChunks)
 		if err != nil {
 			return fmt.Errorf("write object: %w", err)
 		}

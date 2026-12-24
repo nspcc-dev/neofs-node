@@ -25,7 +25,6 @@ import (
 	islices "github.com/nspcc-dev/neofs-node/internal/slices"
 	"github.com/nspcc-dev/neofs-node/internal/testutil"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
-	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/common"
 	objutil "github.com/nspcc-dev/neofs-node/pkg/services/object/util"
 	svcutil "github.com/nspcc-dev/neofs-node/pkg/services/util"
@@ -1407,29 +1406,6 @@ func (x *inMemLocalStorage) Put(_ context.Context, obj *object.Object, objBin []
 	x.mtx.Unlock()
 
 	return nil
-}
-
-func (x *inMemLocalStorage) InitPut(_ context.Context, hdr object.Object, hdrLen uint64, hdrW io.WriterTo) (blobstor.PutStream, func(), error) {
-	if x.err != nil {
-		return nil, nil, x.err
-	}
-
-	var buf bytes.Buffer
-	n, err := hdrW.WriteTo(&buf)
-	if err != nil {
-		return nil, nil, fmt.Errorf("hdrW to bytes.Buffer: %w", err)
-	}
-	if uint64(n) != hdrLen {
-		return nil, nil, fmt.Errorf("hdrLen is %d bytes, hdrW returned %d", hdrLen, n)
-	}
-
-	x.mtx.Lock()
-	obj := new(object.Object)
-	hdr.CopyTo(obj)
-	x.objs = append(x.objs, obj)
-	x.mtx.Unlock()
-
-	return (*objectWriteCloser)(obj), nil, nil
 }
 
 func (x *inMemLocalStorage) Delete(oid.Address, uint64, []oid.ID) error {

@@ -267,3 +267,40 @@ func (s *Shard) logPutWriteCacheError(err error) {
 func newPutToBLOBStorageError(err error) error {
 	return fmt.Errorf("could not put object to BLOB storage: %w", err)
 }
+
+// TODO: docs.
+// TODO: more shareable with Put.
+func (s *Shard) PutChunked(hdr object.Object, hdrBin []byte, payloadChunks [][]byte) error {
+	s.m.RLock()
+	defer s.m.RUnlock()
+
+	m := s.info.Mode
+	if m.ReadOnly() {
+		return ErrReadOnlyMode
+	}
+
+	var addr = hdr.Address()
+
+	writeCacheFn := func(writeCache writecache.Cache) error {
+		return writeCache.PutChunked(addr, hdrBin, payloadChunks)
+	}
+
+	blobStorageFn := func(blobStorage blobstor.Storage) error {
+		return blobStorage.PutChunked(addr, hdrBin, payloadChunks)
+	}
+
+	cachedPut, err := s.putFunc(writeCacheFn, blobStorageFn)
+	if err != nil {
+		return err
+	}
+
+	if !cachedPut {
+		logOp(s.log, putOp, addr)
+	}
+
+	if m.NoMetabase() {
+		return nil
+	}
+
+	return s.putToMetabaseLocked(addr, hdr, cachedPut)
+}
