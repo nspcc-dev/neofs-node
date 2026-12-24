@@ -38,7 +38,6 @@ type cfg struct {
 	logger *zap.Logger // logging component
 
 	autoFSChainScope bool
-	signer           *transaction.Signer
 
 	endpointsLock *sync.RWMutex
 	endpoints     []string
@@ -70,12 +69,9 @@ const (
 
 func defaultConfig() *cfg {
 	return &cfg{
-		ctx:         context.Background(),
-		dialTimeout: defaultDialTimeout,
-		logger:      zap.L(),
-		signer: &transaction.Signer{
-			Scopes: transaction.CalledByEntry,
-		},
+		ctx:                 context.Background(),
+		dialTimeout:         defaultDialTimeout,
+		logger:              zap.L(),
 		endpointsLock:       &sync.RWMutex{},
 		reconnectionDelay:   5 * time.Second,
 		reconnectionRetries: 5,
@@ -140,6 +136,9 @@ func New(key *keys.PrivateKey, opts ...Option) (*Client, error) {
 		conn *connection
 		err  error
 	)
+	cli.signer.Store(&transaction.Signer{
+		Scopes: transaction.CalledByEntry,
+	})
 	if cfg.singleCli != nil {
 		// return client in single RPC node mode that uses
 		// predefined WS client
@@ -214,13 +213,13 @@ func (c *Client) newConnectionWS(cli *rpcclient.WSClient) (*connection, error) {
 		return nil, fmt.Errorf("WS client initialization: %w", err)
 	}
 	if c.cfg.autoFSChainScope {
-		err = autoFSChainScope(cli, &c.cfg)
+		err = autoFSChainScope(cli, &c.signer)
 		if err != nil {
 			return nil, fmt.Errorf("scope setup: %w", err)
 		}
 	}
 
-	act, err := newActor(cli, c.acc, c.cfg)
+	act, err := newActor(cli, c.acc, c.signer.Load())
 	if err != nil {
 		return nil, fmt.Errorf("RPC actor creation: %w", err)
 	}
@@ -246,14 +245,14 @@ func (c *Client) newConnectionWS(cli *rpcclient.WSClient) (*connection, error) {
 	return conn, nil
 }
 
-func newActor(ws *rpcclient.WSClient, acc *wallet.Account, cfg cfg) (*actor.Actor, error) {
+func newActor(ws *rpcclient.WSClient, acc *wallet.Account, signer *transaction.Signer) (*actor.Actor, error) {
 	return actor.New(ws, []actor.SignerAccount{{
 		Signer: transaction.Signer{
 			Account:          acc.ScriptHash(),
-			Scopes:           cfg.signer.Scopes,
-			AllowedContracts: cfg.signer.AllowedContracts,
-			AllowedGroups:    cfg.signer.AllowedGroups,
-			Rules:            cfg.signer.Rules,
+			Scopes:           signer.Scopes,
+			AllowedContracts: signer.AllowedContracts,
+			AllowedGroups:    signer.AllowedGroups,
+			Rules:            signer.Rules,
 		},
 		Account: acc,
 	}})

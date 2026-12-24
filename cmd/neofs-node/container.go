@@ -111,6 +111,7 @@ func initContainerService(c *cfg) {
 	cnrSrv := containerService.New(&c.key.PrivateKey, c.networkState, c.cli, (*containersInChain)(&c.basics), c.nCli, &c.chainTime)
 	addNewEpochAsyncNotificationHandler(c, func(event.Event) {
 		cnrSrv.ResetSessionTokenCheckCache()
+		c.statsSrc.refresh()
 	})
 
 	c.cfgGRPC.registerService(func(srv *grpc.Server) {
@@ -266,7 +267,7 @@ func reportHandler(c *cfg, logger *zap.Logger) timer.Tick {
 				continue
 			}
 
-			err = c.cCli.PutReport(cnr, size, objsNum, c.publicKey())
+			err = c.statsSrc.PutReport(cnr, size, objsNum, c.publicKey())
 			if err != nil {
 				l.Warn("put report to contract error", zap.Stringer("cid", cnr), zap.Error(err))
 				continue

@@ -798,16 +798,17 @@ func New(ctx context.Context, log *zap.Logger, cfg *config.Config, errChan chan<
 	}
 	// container processor
 	containerProcessor, err := container.New(&container.Params{
-		Log:             log,
-		PoolSize:        cfg.Workers.Container,
-		AlphabetState:   server,
-		ContainerClient: cnrClient,
-		MetaClient:      metaActor,
-		NetworkState:    server.netmapClient,
-		MetaEnabled:     cfg.Experimental.ChainMetaData.Enabled,
-		AllowEC:         cfg.Experimental.AllowEC,
-		ChainTime:       &server.chainTime,
-		MagicNumber:     new(uint64(magicNumber)),
+		Log:                log,
+		PoolSize:           cfg.Workers.Container,
+		AlphabetState:      server,
+		ContainerClient:    cnrClient,
+		StatisticsContract: server.contracts.statistics,
+		MetaClient:         metaActor,
+		NetworkState:       server.netmapClient,
+		MetaEnabled:        cfg.Experimental.ChainMetaData.Enabled,
+		AllowEC:            cfg.Experimental.AllowEC,
+		ChainTime:          &server.chainTime,
+		MagicNumber:        new(uint64(magicNumber)),
 	})
 	if err != nil {
 		return nil, err

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/nspcc-dev/neo-go/pkg/util"
 	nnscore "github.com/nspcc-dev/neofs-node/pkg/core/nns"
 	timecore "github.com/nspcc-dev/neofs-node/pkg/core/time"
 	"github.com/nspcc-dev/neofs-node/pkg/innerring/processors"
@@ -34,31 +35,33 @@ type (
 
 	// Processor of events produced by container contract in FS chain.
 	Processor struct {
-		log              *zap.Logger
-		pool             *ants.Pool
-		alphabetState    AlphabetState
-		cnrClient        *container.Client // notary must be enabled
-		metaClient       processors.MetadataChain
-		netState         NetworkState
-		metaEnabled      bool
-		allowEC          bool
-		chainTime        timecore.Provider
-		chainMagicNumber uint64
-		resolver         session.NNSResolver
+		log                *zap.Logger
+		pool               *ants.Pool
+		alphabetState      AlphabetState
+		cnrClient          *container.Client // notary must be enabled
+		statisticsContract util.Uint160
+		metaClient         processors.MetadataChain
+		netState           NetworkState
+		metaEnabled        bool
+		allowEC            bool
+		chainTime          timecore.Provider
+		chainMagicNumber   uint64
+		resolver           session.NNSResolver
 	}
 
 	// Params of the processor constructor.
 	Params struct {
-		Log             *zap.Logger
-		PoolSize        int
-		AlphabetState   AlphabetState
-		ContainerClient *container.Client
-		MetaClient      processors.MetadataChain
-		NetworkState    NetworkState
-		MetaEnabled     bool
-		AllowEC         bool
-		ChainTime       timecore.Provider
-		MagicNumber     *uint64
+		Log                *zap.Logger
+		PoolSize           int
+		AlphabetState      AlphabetState
+		ContainerClient    *container.Client
+		StatisticsContract util.Uint160
+		MetaClient         processors.MetadataChain
+		NetworkState       NetworkState
+		MetaEnabled        bool
+		AllowEC            bool
+		ChainTime          timecore.Provider
+		MagicNumber        *uint64
 	}
 )
 
@@ -109,17 +112,18 @@ func New(p *Params) (*Processor, error) {
 	}
 
 	return &Processor{
-		log:              p.Log,
-		pool:             pool,
-		alphabetState:    p.AlphabetState,
-		cnrClient:        p.ContainerClient,
-		netState:         p.NetworkState,
-		metaClient:       p.MetaClient,
-		metaEnabled:      p.MetaEnabled,
-		allowEC:          p.AllowEC,
-		chainTime:        p.ChainTime,
-		resolver:         nnscore.NewResolver(p.ContainerClient.Morph()),
-		chainMagicNumber: *p.MagicNumber,
+		log:                p.Log,
+		pool:               pool,
+		alphabetState:      p.AlphabetState,
+		cnrClient:          p.ContainerClient,
+		statisticsContract: p.StatisticsContract,
+		netState:           p.NetworkState,
+		metaClient:         p.MetaClient,
+		metaEnabled:        p.MetaEnabled,
+		allowEC:            p.AllowEC,
+		chainTime:          p.ChainTime,
+		resolver:           nnscore.NewResolver(p.ContainerClient.Morph()),
+		chainMagicNumber:   *p.MagicNumber,
 	}, nil
 }
 
@@ -173,6 +177,13 @@ func (cp *Processor) ListenerNotaryParsers() []event.NotaryParserInfo {
 	p.SetUnaryParser(containerEvent.RestoreRemoveAttributeRequest)
 	pp = append(pp, p)
 
+	if !cp.statisticsContract.Equals(util.Uint160{}) {
+		p.SetScriptHash(cp.statisticsContract)
+		p.SetRequestType(fschaincontracts.PutStatisticsContainerReportMethod)
+		p.SetUnaryParser(containerEvent.ParsePutReport)
+		pp = append(pp, p)
+	}
+
 	return pp
 }
 
@@ -215,6 +226,13 @@ func (cp *Processor) ListenerNotaryHandlers() []event.NotaryHandlerInfo {
 	h.SetRequestType(fschaincontracts.RemoveContainerAttributeMethod)
 	h.SetHandler(cp.handleRemoveAttribute)
 	hh = append(hh, h)
+
+	if !cp.statisticsContract.Equals(util.Uint160{}) {
+		h.SetScriptHash(cp.statisticsContract)
+		h.SetRequestType(fschaincontracts.PutStatisticsContainerReportMethod)
+		h.SetHandler(cp.handleAnnounceLoad)
+		hh = append(hh, h)
+	}
 
 	return hh
 }

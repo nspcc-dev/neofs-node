@@ -275,7 +275,7 @@ func initObjectService(c *cfg) {
 
 	os := &objectSource{signer: neofsecdsa.SignerRFC6979(c.key.PrivateKey), get: sGet}
 	sPut := putsvc.NewService(c, c.metaService,
-		initQuotas(c.cCli, c.cfgObject.quotasTTL),
+		initQuotas(c.statsSrc, c.cfgObject.quotasTTL),
 		c.containerPayments,
 		putsvc.WithKeyStorage(keyStorage),
 		putsvc.WithClientConstructor(putConstructor),
@@ -832,24 +832,24 @@ func newQuotaTTLcache(size int, ttl time.Duration, netRdr netValueReader[cidAndO
 	}
 }
 
-func initQuotas(cnrCli *containerClient.Client, ttl time.Duration) *quotas {
+func initQuotas(src *statisticsSource, ttl time.Duration) *quotas {
 	const quotaCacheLimits = 1024
 
 	return &quotas{
 		cache: newQuotaTTLcache(quotaCacheLimits, ttl, func(cIDAndOwner cidAndOwner) (cachedQuotaState, error) {
-			cnrQ, err := cnrCli.GetContainerQuota(cIDAndOwner.cid)
+			cnrQ, err := src.GetContainerQuota(cIDAndOwner.cid)
 			if err != nil {
 				return cachedQuotaState{}, fmt.Errorf("fetching container quota: %w", err)
 			}
-			cnrState, err := cnrCli.GetReportsSummary(cIDAndOwner.cid)
+			cnrState, err := src.GetReportsSummary(cIDAndOwner.cid)
 			if err != nil {
 				return cachedQuotaState{}, fmt.Errorf("fetching report summary: %w", err)
 			}
-			userQ, err := cnrCli.GetUserQuota(cIDAndOwner.owner)
+			userQ, err := src.GetUserQuota(cIDAndOwner.owner)
 			if err != nil {
 				return cachedQuotaState{}, fmt.Errorf("fetching user quota: %w", err)
 			}
-			ownerTakenSpace, err := cnrCli.GetTakenSpaceByUser(cIDAndOwner.owner)
+			ownerTakenSpace, err := src.GetTakenSpaceByUser(cIDAndOwner.owner)
 			if err != nil {
 				return cachedQuotaState{}, fmt.Errorf("fetching total space taken by user summary: %w", err)
 			}

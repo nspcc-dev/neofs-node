@@ -171,8 +171,8 @@ github.com/nspcc-dev/neo-go/pkg/interop v0.0.0-20260827144453-45263cbaf873 h1:C7
 github.com/nspcc-dev/neo-go/pkg/interop v0.0.0-20260827144453-45263cbaf873/go.mod h1:+nqk9W9KbuvjqA2bQfGTuRKn7FQwcVyhlIDz8hB3f2c=
 github.com/nspcc-dev/neofs-api-go/v2 v2.14.1-0.20240827150555-5ce597aa14ea h1:mK0EMGLvunXcFyq7fBURS/CsN4MH+4nlYiqn6pTwWAU=
 github.com/nspcc-dev/neofs-api-go/v2 v2.14.1-0.20240827150555-5ce597aa14ea/go.mod h1:YzhD4EZmC9Z/PNyd7ysC7WXgIgURc9uCG1UWDeV027Y=
-github.com/nspcc-dev/neofs-contract v0.29.1-0.20261204155104-1ecb191ff06f h1:zvJU0wDyE/n94MivD7QYLJnSs48g17kd32XyQiLtWnM=
-github.com/nspcc-dev/neofs-contract v0.29.1-0.20261204155104-1ecb191ff06f/go.mod h1:yolNeVnmpZoCJsEMuRlmenpJHlzw1dQqGc3HuVIYNpg=
+github.com/nspcc-dev/neofs-contract v0.29.1-0.20261222112008-11d7a11226ce h1:L2Y9TZvVzApz7En3jIFOr8MdMEA3igRVkroL0jMv3k8=
+github.com/nspcc-dev/neofs-contract v0.29.1-0.20261222112008-11d7a11226ce/go.mod h1:yolNeVnmpZoCJsEMuRlmenpJHlzw1dQqGc3HuVIYNpg=
 github.com/nspcc-dev/neofs-sdk-go v1.0.0-rc.25.0.20261217122824-4ae44c10eb76 h1:Hcf+KBLO9U15kxSmYocaqQyTvYSmrgIFO8CnQhUQc6U=
 github.com/nspcc-dev/neofs-sdk-go v1.0.0-rc.25.0.20261217122824-4ae44c10eb76/go.mod h1:1ER23eBAP8LMppzy0nCPyUHVSM+l9lnI6vopkZ67URE=
 github.com/nspcc-dev/rfc6979 v0.2.4 h1:NBgsdCjhLpEPJZqmC9rciMZDcSY297po2smeaRjw57k=
