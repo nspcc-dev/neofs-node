@@ -13,41 +13,33 @@ import (
 )
 
 const (
-	alphabetWalletsFlag       = "alphabet-wallets"
-	alphabetSizeFlag          = "size"
-	endpointFlag              = "rpc-endpoint"
-	storageWalletFlag         = "storage-wallet"
-	storageWalletLabelFlag    = "label"
-	storageWalletsNumber      = "wallets-number"
-	storageGasCLIFlag         = "initial-gas"
-	storageGasConfigFlag      = "storage.initial_gas"
-	contractsInitFlag         = "contracts"
-	maxObjectSizeInitFlag     = "network.max_object_size"
-	epochDurationInitFlag     = "network.epoch_duration"
-	incomeRateInitFlag        = "network.basic_income_rate"
-	containerFeeInitFlag      = "network.fee.container"
-	containerAliasFeeInitFlag = "network.fee.container_alias"
-	accessBoxFeeInitFlag      = "network.fee.access_box"
-	withdrawFeeInitFlag       = "network.fee.withdraw"
-	tombstoneLifetimeFlag     = "network.tombstone_lifetime"
-	containerDumpFlag         = "dump"
-	containerContractFlag     = "container-contract"
-	containerIDsFlag          = "cid"
-	refillGasAmountFlag       = "gas"
-	walletAccountFlag         = "account"
-	notaryDepositTillFlag     = "till"
-	walletAddressFlag         = "wallet-address"
-	domainFlag                = "domain"
-	neoAddressesFlag          = "neo-addresses"
-	publicKeysFlag            = "public-keys"
-	walletFlag                = "wallet"
-	containerIDFlag           = "cid"
-	mintNeofsAmountFlag       = "amount"
-	mintTxHashFlag            = "deposit-tx"
-	quotasSoftLimitFlag       = "soft"
-	netmapEpochFlag           = "epoch"
-	netmapVersionFlag         = "version"
-	netmapPublicKeyFlag       = "public-key"
+	alphabetWalletsFlag    = "alphabet-wallets"
+	alphabetSizeFlag       = "size"
+	endpointFlag           = "rpc-endpoint"
+	storageWalletFlag      = "storage-wallet"
+	storageWalletLabelFlag = "label"
+	storageWalletsNumber   = "wallets-number"
+	storageGasCLIFlag      = "initial-gas"
+	storageGasConfigFlag   = "storage.initial_gas"
+	contractsInitFlag      = "contracts"
+	containerDumpFlag      = "dump"
+	containerContractFlag  = "container-contract"
+	containerIDsFlag       = "cid"
+	refillGasAmountFlag    = "gas"
+	walletAccountFlag      = "account"
+	notaryDepositTillFlag  = "till"
+	walletAddressFlag      = "wallet-address"
+	domainFlag             = "domain"
+	neoAddressesFlag       = "neo-addresses"
+	publicKeysFlag         = "public-keys"
+	walletFlag             = "wallet"
+	containerIDFlag        = "cid"
+	mintNeofsAmountFlag    = "amount"
+	mintTxHashFlag         = "deposit-tx"
+	quotasSoftLimitFlag    = "soft"
+	netmapEpochFlag        = "epoch"
+	netmapVersionFlag      = "version"
+	netmapPublicKeyFlag    = "public-key"
 )
 
 var (
@@ -239,8 +231,9 @@ Values for unknown keys are added exactly the way they're provided, no conversio
 	}
 
 	updateContractsCmd = &cobra.Command{
-		Use:   "update-contracts",
-		Short: "Update NeoFS contracts",
+		Use:        "update-contracts",
+		Short:      "Update NeoFS contracts",
+		Deprecated: "use 'deploy --update' instead.",
 		PreRun: func(cmd *cobra.Command, _ []string) {
 			_ = viper.BindPFlag(alphabetWalletsFlag, cmd.Flags().Lookup(alphabetWalletsFlag))
 			_ = viper.BindPFlag(endpointFlag, cmd.Flags().Lookup(endpointFlag))
@@ -400,8 +393,8 @@ func init() {
 	RootCmd.AddCommand(updateContractsCmd)
 	updateContractsCmd.Flags().String(alphabetWalletsFlag, "", "Path to alphabet wallets dir")
 	updateContractsCmd.Flags().StringP(endpointFlag, "r", "", "N3 RPC node endpoint")
-	updateContractsCmd.Flags().String(contractsInitFlag, "", "Path to archive with compiled NeoFS contracts (default fetched from latest github release)")
-	_ = updateContractsCmd.MarkFlagRequired(contractPathFlag)
+	updateContractsCmd.Flags().String(contractsInitFlag, "", "Path to archive with compiled NeoFS contracts")
+	_ = updateContractsCmd.MarkFlagRequired(contractsInitFlag)
 
 	RootCmd.AddCommand(dumpContainersCmd)
 	dumpContainersCmd.Flags().StringP(endpointFlag, "r", "", "N3 RPC node endpoint")

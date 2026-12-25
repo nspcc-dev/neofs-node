@@ -30,6 +30,7 @@ Changelog for NeoFS Node
 - SN's heartbeat could undo `neofs-cli control set-status` given shortly before an epoch change, and `--status maintenance` could be ignored shortly after `--status online` (#4412)
 - SN restarted before the network map showed its last `neofs-cli control set-status --status maintenance` or `online` command could undo the command (#4412)
 - SN left the network map although `neofs-cli control set-status --status online` was given shortly after `--status offline` (#4412)
+- `neofs-adm fschain update-contracts` did not require `--contracts` and failed to load FS-chain-only contract bundles (#4430)
 
 ### Changed
 - Optimized EC PUT by reusing part hashes from encoding for payload checksums (#4393)
@@ -37,10 +38,13 @@ Changelog for NeoFS Node
 - SN no longer verifies request signatures of payload chunks of objects that are PUT with their signature (#4440)
 - Aligned object GET and ReplicateV2 stream chunk size to 254 KiB (#4441)
 - Object EC info is now stored in fields instead of attributes (#4446)
+- `neofs-adm fschain deploy` now accepts `contract.nef`/`manifest.json` and supports updating NNS and alphabet contracts (#4430)
+- `neofs-adm fschain update-contracts` is deprecated in favor of `neofs-adm fschain deploy --update` (#4430)
 
 ### Removed
 - SN's `object.delete.tombstone_lifetime` config value support (#4409)
 - Direct `github.com/klauspost/compress` dependency (#4429)
+- `neofs-adm config init` command (#4430)
 
 ### Updated
 - `github.com/nspcc-dev/neofs-sdk-go` module to `v1.0.0-rc.25.0.20261217122824-4ae44c10eb76` (#4446)

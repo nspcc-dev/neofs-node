@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nspcc-dev/neo-go/pkg/io"
+	"github.com/nspcc-dev/neo-go/pkg/rpcclient"
 	"github.com/nspcc-dev/neo-go/pkg/rpcclient/invoker"
 	"github.com/nspcc-dev/neo-go/pkg/rpcclient/nep11"
 	"github.com/nspcc-dev/neo-go/pkg/rpcclient/unwrap"
@@ -27,6 +28,26 @@ import (
 
 // maxAlphabetSize limits the loop over alphabet names below.
 const maxAlphabetSize = 255
+
+const (
+	nnsContract        = "nns"
+	accessBoxContract  = "accessbox"
+	alphabetContract   = "alphabet"
+	balanceContract    = "balance"
+	containerContract  = "container"
+	netmapContract     = "netmap"
+	proxyContract      = "proxy"
+	reputationContract = "reputation"
+)
+
+var contractList = []string{
+	netmapContract,
+	balanceContract,
+	containerContract,
+	proxyContract,
+	reputationContract,
+	accessBoxContract,
+}
 
 type contractDumpInfo struct {
 	hash       util.Uint160
@@ -86,7 +107,7 @@ func dumpContractHashes(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-func dumpCustomZoneHashes(cmd *cobra.Command, nnsHash util.Uint160, zone string, c Client) error {
+func dumpCustomZoneHashes(cmd *cobra.Command, nnsHash util.Uint160, zone string, c *rpcclient.Client) error {
 	const nnsMaxTokens = 100
 
 	inv := invoker.New(c, nil)
@@ -207,7 +228,7 @@ func printContractInfo(cmd *cobra.Command, infos []contractDumpInfo) {
 	cmd.Print(buf.String())
 }
 
-func fillContractVersion(cmd *cobra.Command, c Client, infos []contractDumpInfo) {
+func fillContractVersion(cmd *cobra.Command, c *rpcclient.Client, infos []contractDumpInfo) {
 	bw := io.NewBufBinWriter()
 	sub := io.NewBufBinWriter()
 	for i := range infos {
@@ -245,7 +266,7 @@ func fillContractVersion(cmd *cobra.Command, c Client, infos []contractDumpInfo)
 	}
 }
 
-func fillContractExpiration(c Client, infos []contractDumpInfo) {
+func fillContractExpiration(c *rpcclient.Client, infos []contractDumpInfo) {
 	n11r := nep11.NewNonDivisibleReader(invoker.New(c, nil), infos[0].hash)
 	for i := range infos {
 		if infos[i].hash.Equals(util.Uint160{}) {

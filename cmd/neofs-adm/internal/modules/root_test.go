@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"bytes"
 	"io"
 	"testing"
 
@@ -77,4 +78,29 @@ func TestRequiredSliceFlags(t *testing.T) {
 			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
+}
+
+func TestNoConfigSubcommand(t *testing.T) {
+	for _, cmd := range rootCmd.Commands() {
+		require.NotEqual(t, "config", cmd.Name())
+	}
+}
+
+func TestUpdateContractsRequiresContractsFlag(t *testing.T) {
+	t.Cleanup(func() {
+		cmdflagstest.ResetFlags(rootCmd)
+		rootCmd.SetArgs(nil)
+	})
+	var out bytes.Buffer
+	rootCmd.SetOut(&out)
+	rootCmd.SetErr(io.Discard)
+	rootCmd.SetArgs([]string{
+		"fschain", "update-contracts",
+		"-r", "http://127.0.0.1:1",
+		"--alphabet-wallets", "/nonexistent",
+	})
+
+	err := rootCmd.Execute()
+	require.ErrorContains(t, err, `required flag(s) "contracts" not set`)
+	require.Contains(t, out.String(), `Command "update-contracts" is deprecated, use 'deploy --update' instead.`)
 }

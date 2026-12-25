@@ -4,9 +4,8 @@
 
 Admin tool provides an easier way to deploy and maintain private installation
 of NeoFS. Private installation provides a set of N3 consensus nodes, NeoFS
-Alphabet, and Storage nodes. Admin tool generates consensus keys, initializes
-the sidechain, and provides functions to update the network and register new
-Storage nodes.
+Alphabet, and Storage nodes. Admin tool generates consensus keys and provides
+functions to update the network and register new Storage nodes.
 
 ## Build
 
@@ -16,35 +15,15 @@ For clean build inside a docker container, use `make docker/bin/neofs-adm`.
 
 Build docker image with `make image-adm`.
 
-At NeoFS private install deployment, neofs-adm requires compiled NeoFS
-contracts. Find them in the latest release of
-[neofs-contract repository](https://github.com/nspcc-dev/neofs-contract/releases).
+## Configuration
 
-
-## Commands
-
-### Config
-
-Config section provides `init` command that creates a configuration file for
-private installation deployment and updates. Config file is optional, all
-parameters can be passed by arguments or read from standard input (wallet
-passwords).
+Config file (passed via `-c`/`--config`) is optional; all parameters can be
+passed by arguments or read from standard input (wallet passwords).
 
 Config example:
 ```yaml
 rpc-endpoint: https://address:port # sidechain RPC node endpoint
 alphabet-wallets: /path            # path to consensus node / alphabet wallets storage
-network:
-  max_object_size: 67108864  # max size of a single NeoFS object, bytes
-  epoch_duration: 240        # duration of a NeoFS epoch in seconds
-  basic_income_rate: 0       # basic income rate, for private consider 0
-  tombstone_lifetime: 604800 # tombstone lifetime in seconds
-  fee:
-    candidate: 0 # inner ring candidate registration fee, for private installation consider 0
-    container: 0 # container creation fee, for private installation consider 0
-    container_alias: 0 # container nice-name registration fee, for private installation consider 0
-    access_box: 0 # access box creation fee, for private installation consider 0
-    withdraw: 0  # withdraw fee, for private installation consider 0
 credentials:     # passwords for consensus node / alphabet wallets
   az: password1
   buky: password2
@@ -55,15 +34,14 @@ credentials:     # passwords for consensus node / alphabet wallets
   zhivete: password7
 ```
 
+## Commands
+
 ### FS chain
 
 #### Network deployment
 
 - `generate-alphabet` generates a set of wallets for consensus and
   Alphabet nodes.
-
-- `init` initializes the sidechain by deploying smart contracts and
-  setting provided NeoFS network configuration.
 
 - `generate-storage-wallet` generates a wallet for the Storage node that
   is ready for deployment. It also transfers a bit of sidechain GAS, so this
@@ -82,7 +60,12 @@ credentials:     # passwords for consensus node / alphabet wallets
 
 - `refill-gas` transfers sidechain GAS to the specified wallet.
 
-- `update-contracts` updates contracts to a new version.
+- `deploy` deploys smart-contracts or updates existing ones (`--update`),
+  including core NeoFS contracts (NNS via `nns`, alphabet contracts via
+  `alphabet<N>`, and other contracts by name).
+
+- `update-contracts` (deprecated, use `deploy --update` instead) updates
+  contracts to a new version.
 
 #### Container migration
 
