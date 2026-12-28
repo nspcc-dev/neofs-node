@@ -25,7 +25,6 @@ import (
 	islices "github.com/nspcc-dev/neofs-node/internal/slices"
 	"github.com/nspcc-dev/neofs-node/internal/testutil"
 	clientcore "github.com/nspcc-dev/neofs-node/pkg/core/client"
-	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/common"
 	objutil "github.com/nspcc-dev/neofs-node/pkg/services/object/util"
 	svcutil "github.com/nspcc-dev/neofs-node/pkg/services/util"
@@ -1360,28 +1359,6 @@ func (x testPostPlacementReplicator) HandlePostPlacement(obj *object.Object, nod
 	}
 }
 
-type objectWriteCloser object.Object
-
-func (o *objectWriteCloser) Write(p []byte) (n int, err error) {
-	obj := (*object.Object)(o)
-	obj.SetPayload(slices.Concat(obj.Payload(), p))
-	return len(p), nil
-}
-
-func (o *objectWriteCloser) WriteBuffers(bs [][]byte) (int, error) {
-	var n int
-	for i := range bs {
-		n2, err := o.Write(bs[i])
-		n += n2
-		if err != nil {
-			return n, err
-		}
-	}
-	return n, nil
-}
-
-func (o *objectWriteCloser) Close() error { return nil }
-
 type inMemLocalStorage struct {
 	mtx  sync.RWMutex
 	objs []*object.Object
@@ -1409,27 +1386,24 @@ func (x *inMemLocalStorage) Put(_ context.Context, obj *object.Object, objBin []
 	return nil
 }
 
-func (x *inMemLocalStorage) InitPut(_ context.Context, hdr object.Object, hdrLen uint64, hdrW io.WriterTo) (blobstor.PutStream, func(), error) {
+func (x *inMemLocalStorage) PutChunked(_ context.Context, hdr object.Object, hdrBin []byte, payloadChunks [][]byte) error {
 	if x.err != nil {
-		return nil, nil, x.err
+		return x.err
 	}
 
-	var buf bytes.Buffer
-	n, err := hdrW.WriteTo(&buf)
-	if err != nil {
-		return nil, nil, fmt.Errorf("hdrW to bytes.Buffer: %w", err)
+	if !bytes.Equal(hdrBin, hdr.Marshal()) {
+		return errors.New("header binary mismatches structure")
 	}
-	if uint64(n) != hdrLen {
-		return nil, nil, fmt.Errorf("hdrLen is %d bytes, hdrW returned %d", hdrLen, n)
-	}
+
+	var cp object.Object
+	hdr.CopyTo(&cp)
+	cp.SetPayload(slices.Concat(payloadChunks...))
 
 	x.mtx.Lock()
-	obj := new(object.Object)
-	hdr.CopyTo(obj)
-	x.objs = append(x.objs, obj)
+	x.objs = append(x.objs, &cp)
 	x.mtx.Unlock()
 
-	return (*objectWriteCloser)(obj), nil, nil
+	return nil
 }
 
 func (x *inMemLocalStorage) Delete(oid.Address, uint64, []oid.ID) error {

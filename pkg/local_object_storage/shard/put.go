@@ -14,6 +14,20 @@ import (
 	"go.uber.org/zap"
 )
 
+// PutChunked works like [Shard.Put] but accepts required header binary and
+// chunked payload.
+func (s *Shard) PutChunked(hdr object.Object, hdrBin []byte, payloadChunks [][]byte) error {
+	writeCacheFn := func(writeCache writecache.Cache, addr oid.Address) error {
+		return writeCache.PutChunked(addr, hdrBin, payloadChunks)
+	}
+
+	blobStorageFn := func(blobStorage blobstor.Storage, addr oid.Address) error {
+		return blobStorage.PutChunked(addr, hdrBin, payloadChunks)
+	}
+
+	return s.put(hdr, writeCacheFn, blobStorageFn)
+}
+
 // Put saves the object in shard. objBin parameter is  optional and used
 // to optimize out object marshaling.
 //
@@ -26,6 +40,24 @@ import (
 // type and there is an object of [object.TypeTombstone] type associated with
 // the same target.
 func (s *Shard) Put(obj *object.Object, objBin []byte) error {
+	writeCacheFn := func(writeCache writecache.Cache, addr oid.Address) error {
+		if objBin == nil {
+			objBin = obj.Marshal()
+		}
+		return writeCache.Put(addr, obj, objBin)
+	}
+
+	blobStorageFn := func(blobStorage blobstor.Storage, addr oid.Address) error {
+		if objBin == nil {
+			objBin = obj.Marshal()
+		}
+		return blobStorage.Put(addr, objBin)
+	}
+
+	return s.put(*obj, writeCacheFn, blobStorageFn)
+}
+
+func (s *Shard) put(hdr object.Object, writeCacheFn func(writecache.Cache, oid.Address) error, blobStorageFn func(blobstor.Storage, oid.Address) error) error {
 	s.m.RLock()
 	defer s.m.RUnlock()
 
@@ -34,21 +66,17 @@ func (s *Shard) Put(obj *object.Object, objBin []byte) error {
 		return ErrReadOnlyMode
 	}
 
-	if objBin == nil {
-		objBin = obj.Marshal()
+	var addr = hdr.Address()
+
+	wcFn := func(writeCache writecache.Cache) error {
+		return writeCacheFn(writeCache, addr)
 	}
 
-	var addr = obj.Address()
-
-	writeCacheFn := func(writeCache writecache.Cache) error {
-		return writeCache.Put(addr, obj, objBin)
+	bsFn := func(blobStorage blobstor.Storage) error {
+		return blobStorageFn(blobStorage, addr)
 	}
 
-	blobStorageFn := func(blobStorage blobstor.Storage) error {
-		return blobStorage.Put(addr, objBin)
-	}
-
-	cachedPut, err := s.putFunc(writeCacheFn, blobStorageFn)
+	cachedPut, err := s.putFunc(wcFn, bsFn)
 	if err != nil {
 		return err
 	}
@@ -61,7 +89,7 @@ func (s *Shard) Put(obj *object.Object, objBin []byte) error {
 		return nil
 	}
 
-	return s.putToMetabaseLocked(addr, *obj, cachedPut)
+	return s.putToMetabaseLocked(addr, hdr, cachedPut)
 }
 
 // InitPut calls [blobstor.Storage.InitPut] on the underlying BLOB storage. If the

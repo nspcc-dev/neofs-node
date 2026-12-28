@@ -333,6 +333,10 @@ func (unimplementedBLOBStore) Put(oid.Address, []byte) error {
 	panic("unimplemented")
 }
 
+func (unimplementedBLOBStore) PutChunked(oid.Address, []byte, [][]byte) error {
+	panic("unimplemented")
+}
+
 func (unimplementedBLOBStore) InitPut(oid.Address, uint64, uint64, io.WriterTo) (blobstor.PutStream, func(), error) {
 	panic("unimplemented")
 }
@@ -400,6 +404,10 @@ func (unimplementedWriteCache) Iterate(func(oid.Address, []byte) error, bool) er
 }
 
 func (unimplementedWriteCache) Put(oid.Address, *object.Object, []byte) error {
+	panic("unimplemented")
+}
+
+func (unimplementedWriteCache) PutChunked(oid.Address, []byte, [][]byte) error {
 	panic("unimplemented")
 }
 

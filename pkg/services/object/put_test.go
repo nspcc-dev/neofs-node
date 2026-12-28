@@ -8,6 +8,7 @@ import (
 	cryptorand "crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"io"
 	"math"
 	"math/big"
@@ -17,7 +18,6 @@ import (
 	"time"
 
 	iec "github.com/nspcc-dev/neofs-node/internal/ec"
-	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
 	"github.com/nspcc-dev/neofs-node/pkg/network/peerauth"
 	objectsvc "github.com/nspcc-dev/neofs-node/pkg/services/object"
 	putsvc "github.com/nspcc-dev/neofs-node/pkg/services/object/put"
@@ -151,28 +151,6 @@ func (m mockedPayments) UnpaidSince(cID cid.ID) (unpaidFromEpoch int64, err erro
 	return -1, nil
 }
 
-type objectWriteCloser object.Object
-
-func (o *objectWriteCloser) Write(p []byte) (n int, err error) {
-	obj := (*object.Object)(o)
-	obj.SetPayload(slices.Concat(obj.Payload(), p))
-	return len(p), nil
-}
-
-func (o *objectWriteCloser) WriteBuffers(bs [][]byte) (int, error) {
-	var n int
-	for i := range bs {
-		n2, err := o.Write(bs[i])
-		n += n2
-		if err != nil {
-			return n, err
-		}
-	}
-	return n, nil
-}
-
-func (o *objectWriteCloser) Close() error { return nil }
-
 type mockedObjectStorage struct {
 	lastObj *object.Object
 	err     error
@@ -183,15 +161,13 @@ func (m *mockedObjectStorage) Put(_ context.Context, obj *object.Object, _ []byt
 	return m.err
 }
 
-func (m *mockedObjectStorage) InitPut(_ context.Context, hdr object.Object, hdrLen uint64, hdrW io.WriterTo) (blobstor.PutStream, func(), error) {
-	m.lastObj = new(object.Object)
-	hdr.CopyTo(m.lastObj)
-
-	if m.err != nil {
-		return nil, nil, m.err
+func (m *mockedObjectStorage) PutChunked(_ context.Context, hdr object.Object, hdrBin []byte, payloadChunks [][]byte) error {
+	if !bytes.Equal(hdr.Marshal(), hdrBin) {
+		return errors.New("header binary mismatches structure")
 	}
-
-	return (*objectWriteCloser)(m.lastObj), nil, nil
+	m.lastObj = &hdr
+	m.lastObj.SetPayload(slices.Concat(payloadChunks...))
+	return m.err
 }
 
 func (m *mockedObjectStorage) IsLocked(context.Context, oid.Address) (bool, error) {

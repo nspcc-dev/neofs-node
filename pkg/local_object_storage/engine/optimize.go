@@ -86,7 +86,9 @@ func (e *StorageEngine) OptimizeShardLocation(_ context.Context, addr oid.Addres
 			return false, apistatus.ObjectNotFound{}
 		}
 
-		err = e.putToShard(target, addr, obj, nil)
+		err = e.putToShard(target, addr, func(sh shardWrapper) error {
+			return sh.Put(obj, nil)
+		})
 		if err != nil && !errors.Is(err, ierrors.ErrObjectExists) {
 			return false, err
 		}

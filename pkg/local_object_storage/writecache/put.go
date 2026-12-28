@@ -7,6 +7,7 @@ import (
 	"time"
 
 	iobject "github.com/nspcc-dev/neofs-node/internal/object"
+	islices "github.com/nspcc-dev/neofs-node/internal/slices"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/blobstor"
 	storagelog "github.com/nspcc-dev/neofs-node/pkg/local_object_storage/internal/log"
 	"github.com/nspcc-dev/neofs-node/pkg/local_object_storage/util/logicerr"
@@ -19,9 +20,28 @@ var (
 	ErrOutOfSpace = errors.New("no space left in the write cache")
 )
 
+// PutChunked works like Put but accepts required header binary and
+// chunked payload.
+func (c *cache) PutChunked(addr oid.Address, hdrBin []byte, payloadChunks [][]byte) error {
+	// Pre-calculations are not included into metric duration, but they are very fast anyway.
+	payloadLen := islices.TwoDimSliceElementCount(payloadChunks)
+
+	objLen := iobject.CalculateConcatProtobufLength(uint64(len(hdrBin)), uint64(payloadLen))
+
+	return c.put(addr, objLen, func() error {
+		return c.fsTree.PutChunked(addr, hdrBin, payloadChunks)
+	})
+}
+
 // Put puts object to write-cache. data MUST have serialized object, Object
 // parameter is left for compatibility with blobstor only.
 func (c *cache) Put(addr oid.Address, _ *object.Object, data []byte) error {
+	return c.put(addr, uint64(len(data)), func() error {
+		return c.fsTree.Put(addr, data)
+	})
+}
+
+func (c *cache) put(addr oid.Address, objLen uint64, fn func() error) error {
 	c.modeMtx.RLock()
 	defer c.modeMtx.RUnlock()
 	if c.readOnly() {
@@ -32,14 +52,12 @@ func (c *cache) Put(addr oid.Address, _ *object.Object, data []byte) error {
 		defer elapsed(c.metrics.AddWCPutDuration)()
 	}
 
-	err := c.putFunc(uint64(len(data)), func() error {
-		return c.fsTree.Put(addr, data)
-	})
+	err := c.putFunc(objLen, fn)
 	if err != nil {
 		return err
 	}
 
-	c.handleSavedObject(addr, uint64(len(data)))
+	c.handleSavedObject(addr, objLen)
 
 	return nil
 }

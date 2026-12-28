@@ -116,7 +116,9 @@ mainLoop:
 					if _, ok := shardMap[shards[j].ID().String()]; ok {
 						continue
 					}
-					err = e.putToShard(shards[j], addr, obj, nil)
+					err = e.putToShard(shards[j], addr, func(sh shardWrapper) error {
+						return sh.Put(obj, nil)
+					})
 					if err == nil {
 						e.log.Debug("object is moved to another shard",
 							zap.String("from", sidList[n]),
