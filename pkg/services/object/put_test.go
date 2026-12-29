@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"math/big"
@@ -47,8 +48,10 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/mem"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 )
 
 type mockedQuota struct{}
@@ -220,6 +223,27 @@ func (s *stubPutServerStream) Recv() (*protoobject.PutRequest, error) {
 	req := s.reqs[s.idx]
 	s.idx++
 	return req, nil
+}
+
+func (s *stubPutServerStream) RecvMsg(m any) error {
+	req, err := s.Recv()
+	if err != nil {
+		return err
+	}
+
+	dst, ok := m.(*mem.BufferSlice)
+	if !ok {
+		return fmt.Errorf("unexpected RecvMsg argument type %T", m)
+	}
+
+	b, err := proto.Marshal(req)
+	if err != nil {
+		return fmt.Errorf("marshal PutRequest: %w", err)
+	}
+
+	*dst = mem.BufferSlice{mem.SliceBuffer(b)}
+
+	return nil
 }
 
 func (s *stubPutServerStream) SendAndClose(resp *protoobject.PutResponse) error {
