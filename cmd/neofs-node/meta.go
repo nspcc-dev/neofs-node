@@ -10,12 +10,11 @@ import (
 	"time"
 
 	"github.com/nspcc-dev/neo-go/pkg/config"
-	"github.com/nspcc-dev/neo-go/pkg/core/native/noderoles"
 	"github.com/nspcc-dev/neo-go/pkg/core/storage/dbconfig"
-	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
 	"github.com/nspcc-dev/neo-go/pkg/encoding/fixedn"
 	blobstorconfig "github.com/nspcc-dev/neofs-node/cmd/neofs-node/config/engine/shard/blobstor"
 	containercore "github.com/nspcc-dev/neofs-node/pkg/core/container"
+	metachaincore "github.com/nspcc-dev/neofs-node/pkg/core/metachain"
 	"github.com/nspcc-dev/neofs-node/pkg/core/metachain/gas"
 	netmapcore "github.com/nspcc-dev/neofs-node/pkg/core/netmap"
 	cntClient "github.com/nspcc-dev/neofs-node/pkg/morph/client/container"
@@ -176,39 +175,19 @@ func initMeta(c *cfg) {
 	fatalOnErr(err)
 
 	fsChainProtocol := v.Protocol
-	standByCommittee := make([]string, 0, len(v.Protocol.StandbyCommittee))
-	for _, c := range v.Protocol.StandbyCommittee {
-		standByCommittee = append(standByCommittee, c.StringCompressed())
-	}
-
 	seedList, err := network.ChangePort(fsChainProtocol.SeedList, c.appCfg.Meta.SeedPort)
 	if err != nil {
 		fatalOnErr(fmt.Errorf("cannot apply new metadata chain seed ports to the FS chain ones: %w", err))
 	}
 
 	var chainCfg = config.Config{
-		ProtocolConfiguration: config.ProtocolConfiguration{
-			Genesis: config.Genesis{
-				MaxTraceableBlocks:          fsChainProtocol.MaxTraceableBlocks,
-				MaxValidUntilBlockIncrement: fsChainProtocol.MaxValidUntilBlockIncrement,
-				Roles: map[noderoles.Role]keys.PublicKeys{
-					noderoles.P2PNotary:     v.Protocol.StandbyCommittee,
-					noderoles.NeoFSAlphabet: v.Protocol.StandbyCommittee,
-				},
-				TimePerBlock: 50 * time.Millisecond,
-			},
-			Magic:                       fsChainProtocol.Network + 1,
-			Hardforks:                   metadataChainHardforks(),
+		ProtocolConfiguration: metachaincore.ProtocolConfiguration(metachaincore.ProtocolParams{
+			Magic:                       uint32(fsChainProtocol.Network) + 1,
+			Committee:                   fsChainProtocol.StandbyCommittee,
+			Seeds:                       seedList,
 			MaxTraceableBlocks:          fsChainProtocol.MaxTraceableBlocks,
 			MaxValidUntilBlockIncrement: fsChainProtocol.MaxValidUntilBlockIncrement,
-			P2PSigExtensions:            true,
-			SeedList:                    seedList,
-			StandbyCommittee:            standByCommittee,
-			TimePerBlock:                50 * time.Millisecond,
-			MaxTimePerBlock:             20 * time.Second,
-			ValidatorsCount:             uint32(len(standByCommittee)),
-			VerifyTransactions:          true,
-		},
+		}),
 		ApplicationConfiguration: config.ApplicationConfiguration{
 			RPC: config.RPC{
 				DirectRelay: true,
@@ -292,19 +271,6 @@ func initMeta(c *cfg) {
 	})
 }
 
-func metadataChainHardforks() map[string]uint32 {
-	return map[string]uint32{
-		config.HFAspidochelone.String(): 0,
-		config.HFBasilisk.String():      0,
-		config.HFCockatrice.String():    0,
-		config.HFDomovoi.String():       0,
-		config.HFEchidna.String():       0,
-		config.HFFaun.String():          0,
-		config.HFGorgon.String():        0,
-		config.HFHuyao.String():         0,
-	}
-}
-
 func applyMetachainDefaults(cfg *config.Config) {
 	appCfg := &cfg.ApplicationConfiguration
 
@@ -337,16 +303,5 @@ func applyMetachainDefaults(cfg *config.Config) {
 	}
 	if appCfg.RPC.MaxGasInvoke == 0 {
 		appCfg.RPC.MaxGasInvoke = fixedn.Fixed8(gas.DefaultBalance)
-	}
-
-	protocolCfg := &cfg.ProtocolConfiguration
-	if protocolCfg.MaxTraceableBlocks == 0 {
-		protocolCfg.MaxTraceableBlocks = 17280
-	}
-	if protocolCfg.MaxValidUntilBlockIncrement == 0 {
-		protocolCfg.MaxValidUntilBlockIncrement = 8640
-	}
-	if protocolCfg.P2PNotaryRequestPayloadPoolSize == 0 {
-		protocolCfg.P2PNotaryRequestPayloadPoolSize = 1000
 	}
 }

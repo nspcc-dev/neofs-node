@@ -12,7 +12,6 @@ import (
 	"slices"
 	"sort"
 	"strconv"
-	"time"
 
 	"github.com/nspcc-dev/neo-go/pkg/core/storage/dbconfig"
 	"github.com/nspcc-dev/neo-go/pkg/core/transaction"
@@ -26,6 +25,7 @@ import (
 	sc "github.com/nspcc-dev/neo-go/pkg/smartcontract"
 	"github.com/nspcc-dev/neo-go/pkg/vm/vmstate"
 	"github.com/nspcc-dev/neo-go/pkg/wallet"
+	metachaincore "github.com/nspcc-dev/neofs-node/pkg/core/metachain"
 	metachaingas "github.com/nspcc-dev/neofs-node/pkg/core/metachain/gas"
 	"github.com/nspcc-dev/neofs-node/pkg/core/metachain/meta"
 	"github.com/nspcc-dev/neofs-node/pkg/innerring/config"
@@ -227,18 +227,10 @@ func enableMetadataChain(ctx context.Context, server *Server, cfg *config.Config
 
 	fsChainProtocol := v.Protocol
 	metaChainCfg := config.Consensus{
-		Magic:     uint32(fsChainProtocol.Network) + 1,
-		Committee: fsChainProtocol.StandbyCommittee,
 		Storage: config.Storage{
 			Path: path.Join(path.Dir(cfg.FSChain.Consensus.Storage.Path), "meta_db.bolt"),
 			Type: dbconfig.BoltDB,
 		},
-		TimePerBlock:                50 * time.Millisecond,
-		MaxTimePerBlock:             20 * time.Second,
-		MaxTraceableBlocks:          fsChainProtocol.MaxTraceableBlocks,
-		MaxValidUntilBlockIncrement: fsChainProtocol.MaxValidUntilBlockIncrement,
-		SeedNodes:                   metaSeeds,
-		ValidatorsHistory:           config.ValidatorsHistory{},
 		RPC: config.RPC{
 			Listen:              metaRPCs,
 			MaxWebSocketClients: cfg.FSChain.Consensus.RPC.MaxWebSocketClients,
@@ -252,13 +244,16 @@ func enableMetadataChain(ctx context.Context, server *Server, cfg *config.Config
 			Peers:             cfg.FSChain.Consensus.P2P.Peers,
 			Ping:              cfg.FSChain.Consensus.P2P.Ping,
 		},
-		SetRolesInGenesis:               true,
-		KeepOnlyLatestState:             false,
-		RemoveUntraceableBlocks:         false,
-		P2PNotaryRequestPayloadPoolSize: 1000, // default for blockchain.New()
+	}
+	metaChainPrm := metachaincore.ProtocolParams{
+		Magic:                       uint32(fsChainProtocol.Network) + 1,
+		Committee:                   fsChainProtocol.StandbyCommittee,
+		Seeds:                       metaSeeds,
+		MaxTraceableBlocks:          fsChainProtocol.MaxTraceableBlocks,
+		MaxValidUntilBlockIncrement: fsChainProtocol.MaxValidUntilBlockIncrement,
 	}
 
-	server.metaChain, err = metachain.NewMetaChain(&metaChainCfg, &cfg.Wallet, errChan, server.log.With(zap.String("component", "metadata chain (IR)")))
+	server.metaChain, err = metachain.NewMetaChain(&metaChainCfg, metaChainPrm, &cfg.Wallet, errChan, server.log.With(zap.String("component", "metadata chain (IR)")))
 	if err != nil {
 		return nil, fmt.Errorf("init meta sidechain blockchain: %w", err)
 	}

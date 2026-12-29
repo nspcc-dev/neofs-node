@@ -3,7 +3,6 @@ package innerring
 import (
 	"testing"
 
-	"github.com/nspcc-dev/neo-go/pkg/config"
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
 	"github.com/nspcc-dev/neofs-contract/deploy"
 	"github.com/nspcc-dev/neofs-node/pkg/core/metachain/meta"
@@ -73,12 +72,6 @@ func TestBuildContainerPlacement(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.want, got)
 		})
-	}
-}
-
-func TestMetadataChainCompatibility(t *testing.T) {
-	if config.HFLatestStable != config.HFHuyao {
-		t.Fatalf("new unknown stable hardfork (%s), adapt it", config.HFLatestStable)
 	}
 }
 
