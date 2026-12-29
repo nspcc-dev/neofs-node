@@ -301,6 +301,7 @@ func metadataChainHardforks() map[string]uint32 {
 		config.HFEchidna.String():       0,
 		config.HFFaun.String():          0,
 		config.HFGorgon.String():        0,
+		config.HFHuyao.String():         0,
 	}
 }
 
