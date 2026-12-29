@@ -38,7 +38,7 @@ func (w *genericWriter) finalize() error {
 
 func (w *genericWriter) writeBatch(objs []writeDataUnit) error {
 	for _, obj := range objs {
-		err := w.writeData(obj.id, obj.path, obj.data)
+		err := w.writeData(obj.id, obj.path, obj.dataChunks)
 		if err != nil {
 			return err
 		}
@@ -173,7 +173,7 @@ func (w *genericWriter) initWriteData(filePath string) (blobstor.PutStream, func
 	return stream, stream.abort, nil
 }
 
-func (w *genericWriter) writeData(_ oid.ID, p string, data []byte) error {
+func (w *genericWriter) writeData(_ oid.ID, p string, dataChunks [][]byte) error {
 	// Here is a situation:
 	// Feb 09 13:10:37 buky neofs-node[32445]: 2023-02-09T13:10:37.161Z        info        log/log.go:13        local object storage operation        {"shard_id": "SkT8BfjouW6t93oLuzQ79s", "address": "7NxFz4SruSi8TqXacr2Ae22nekMhgYk1sfkddJo9PpWk/5enyUJGCyU1sfrURDnHEjZFdbGqANVhayYGfdSqtA6wA", "op": "PUT", "type": "fstree", "storage_id": ""}
 	// Feb 09 13:10:37 buky neofs-node[32445]: 2023-02-09T13:10:37.183Z        info        log/log.go:13        local object storage operation        {"shard_id": "SkT8BfjouW6t93oLuzQ79s", "address": "7NxFz4SruSi8TqXacr2Ae22nekMhgYk1sfkddJo9PpWk/5enyUJGCyU1sfrURDnHEjZFdbGqANVhayYGfdSqtA6wA", "op": "metabase PUT"}
@@ -198,7 +198,7 @@ func (w *genericWriter) writeData(_ oid.ID, p string, data []byte) error {
 	// this will be fixed in another issue (we should remove garbage on start).
 	for i := range genericFileWriteRetryCount {
 		tmpPath := p + "#" + strconv.FormatUint(uint64(i), 10)
-		err := w.writeAndRename(tmpPath, p, data)
+		err := w.writeAndRename(tmpPath, p, dataChunks)
 		if !errors.Is(err, fs.ErrExist) || i == genericFileWriteRetryCount-1 {
 			return err
 		}
@@ -208,9 +208,9 @@ func (w *genericWriter) writeData(_ oid.ID, p string, data []byte) error {
 	return fmt.Errorf("couldn't write file after %d retries", genericFileWriteRetryCount)
 }
 
-// writeAndRename opens tmpPath exclusively, writes data to it and renames it to p.
-func (w *genericWriter) writeAndRename(tmpPath, p string, data []byte) error {
-	err := w.writeFile(tmpPath, data)
+// writeAndRename opens tmpPath exclusively, writes dataChunks to it and renames it to p.
+func (w *genericWriter) writeAndRename(tmpPath, p string, dataChunks [][]byte) error {
+	err := w.writeFile(tmpPath, dataChunks)
 	if err != nil {
 		err = handleFileError(tmpPath, err)
 		if errors.Is(err, blobstor.ErrNoSpace) {
@@ -222,16 +222,18 @@ func (w *genericWriter) writeAndRename(tmpPath, p string, data []byte) error {
 	return renameFile(tmpPath, p)
 }
 
-// writeFile writes data to a file with path p.
+// writeFile writes dataChunks to a file with path p.
 // The code is copied from `os.WriteFile` with minor corrections for flags.
-func (w *genericWriter) writeFile(p string, data []byte) error {
+func (w *genericWriter) writeFile(p string, dataChunks [][]byte) error {
 	f, err := w.openFile(p)
 	if err != nil {
 		return err
 	}
-	_, err = writeToFile(f, data)
-	if err != nil {
-		return err
+	for i := range dataChunks {
+		_, err = writeToFile(f, dataChunks[i])
+		if err != nil {
+			return err
+		}
 	}
 	return closeFile(f)
 }

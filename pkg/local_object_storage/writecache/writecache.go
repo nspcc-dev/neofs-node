@@ -43,6 +43,7 @@ type Cache interface {
 	Delete(oid.Address) error
 	Iterate(func(oid.Address, []byte) error, bool) error
 	Put(oid.Address, *object.Object, []byte) error
+	PutChunked(addr oid.Address, hdrBin []byte, payloadChunks [][]byte) error
 	InitPut(addr oid.Address, headerLen uint64, payloadLen uint64, headerW io.WriterTo) (blobstor.PutStream, func(), error)
 	SetMode(mode.Mode) error
 	DumpInfo() Info

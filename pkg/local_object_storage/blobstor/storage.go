@@ -158,6 +158,7 @@ type Storage interface {
 	ReadObjectParts(buf []byte, addr oid.Address, rng PayloadRange, interceptHeaderBinaryFn func([]byte) error) (int, io.ReadCloser, error)
 	Exists(oid.Address) (bool, error)
 	Put(oid.Address, []byte) error
+	PutChunked(addr oid.Address, hdrBin []byte, payloadChunks [][]byte) error
 	InitPut(oid.Address, uint64, uint64, io.WriterTo) (PutStream, func(), error)
 	PutBatch(map[oid.Address][]byte) error
 	Delete(oid.Address) error

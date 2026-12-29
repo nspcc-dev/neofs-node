@@ -295,7 +295,9 @@ func (e *StorageEngine) restoreLock(source *shard.Shard, lockAddr oid.Address) {
 		if target.GetMode() != mode.ReadWrite {
 			continue
 		}
-		err = e.putToShard(target, lockAddr, lock, nil)
+		err = e.putToShard(target, lockAddr, func(sh shardWrapper) error {
+			return sh.Put(lock, nil)
+		})
 		if err != nil && !errors.Is(err, ierrors.ErrObjectExists) {
 			e.log.Warn("could not restore LOCK",
 				zap.Stringer("addr", lockAddr),

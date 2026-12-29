@@ -37,13 +37,14 @@ Changelog for NeoFS Node
 - SN no longer verifies request signatures of payload chunks of objects that are PUT with their signature (#4440)
 - Aligned object GET and ReplicateV2 stream chunk size to 254 KiB (#4441)
 - Object EC info is now stored in fields instead of attributes (#4446)
+- SN object PUT handler no longer wastes memory for payload chunks' concatenation (#4462)
 
 ### Removed
 - SN's `object.delete.tombstone_lifetime` config value support (#4409)
 - Direct `github.com/klauspost/compress` dependency (#4429)
 
 ### Updated
-- `github.com/nspcc-dev/neofs-sdk-go` module to `v1.0.0-rc.25.0.20261217122824-4ae44c10eb76` (#4446)
+- `github.com/nspcc-dev/neofs-sdk-go` module to `v1.0.0-rc.25.0.20261222112129-f79967deb433` (#4446, #4462)
 
 ### Updating from v0.59.0
 Storage node's `object.delete.tombstone_lifetime` should be removed from config files, it is not supported anymore,

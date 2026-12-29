@@ -7,15 +7,22 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"io"
+	"math"
 
+	netmapcore "github.com/nspcc-dev/neofs-node/pkg/core/netmap"
 	objectcore "github.com/nspcc-dev/neofs-node/pkg/core/object"
-	"github.com/nspcc-dev/neofs-node/pkg/services/object/internal"
 	"github.com/nspcc-dev/neofs-sdk-go/checksum"
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/container"
+	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
+	"github.com/nspcc-dev/neofs-sdk-go/object/slicer"
+	"github.com/nspcc-dev/neofs-sdk-go/session"
+	sessionv2 "github.com/nspcc-dev/neofs-sdk-go/session/v2"
+	"github.com/nspcc-dev/neofs-sdk-go/version"
 	"go.uber.org/zap"
 )
 
@@ -25,7 +32,7 @@ type validatingTarget struct {
 
 	ctx context.Context
 
-	nextTarget internal.Target
+	distributedTarget *distributedTarget
 
 	fmt *objectcore.FormatValidator
 
@@ -44,6 +51,14 @@ type validatingTarget struct {
 	isECPart        bool
 	cachedRepNumber uint64
 	cachedECRules   []netmap.ECRule
+
+	networkState netmapcore.StateDetailed
+
+	sessionSigner  neofscrypto.Signer
+	sessionV2Token *sessionv2.Token
+	sessionV1Token *session.Object
+
+	modifySplitLeafHook slicer.ModifyObjectHeaderHook
 }
 
 var (
@@ -54,9 +69,12 @@ var (
 )
 
 func (t *validatingTarget) WriteHeader(obj *object.Object) error {
+	if len(obj.Payload()) > 0 {
+		return fmt.Errorf("header with %d bytes payload", len(obj.Payload()))
+	}
+
 	t.cachedHeader = obj
 	t.payloadSz = obj.PayloadSize()
-	chunkLn := uint64(len(obj.Payload()))
 	p := t.cachedCnr.PlacementPolicy()
 	for i := range p.NumberOfReplicas() {
 		// simplification: there can be duplicates in complex cases with
@@ -68,11 +86,6 @@ func (t *validatingTarget) WriteHeader(obj *object.Object) error {
 	t.cachedECRules = p.ECRules()
 
 	if !t.unpreparedObject {
-		// check chunk size
-		if chunkLn > t.payloadSz {
-			return ErrWrongPayloadSize
-		}
-
 		// check payload size limit
 		if t.payloadSz > t.maxPayloadSz {
 			return ErrExceedingMaxSize
@@ -99,63 +112,55 @@ func (t *validatingTarget) WriteHeader(obj *object.Object) error {
 		return fmt.Errorf("(%T) could not validate object format: %w", t, err)
 	}
 
-	err := t.checkQuotaLimits(obj, t.payloadSz)
-	if err != nil {
-		return err
-	}
-
-	err = t.nextTarget.WriteHeader(obj)
-	if err != nil {
-		return err
-	}
-
-	// update written bytes
-	//
-	// Note: we MUST NOT add obj.PayloadSize() since obj
-	// can carry only the chunk of the full payload
-	t.writtenPayload += chunkLn
-
-	return nil
+	return t.checkQuotaLimits(obj, t.payloadSz)
 }
 
-func (t *validatingTarget) Write(p []byte) (n int, err error) {
-	chunkLn := uint64(len(p))
+func (t *validatingTarget) checkChunk(chunk []byte) (err error) {
+	chunkLn := uint64(len(chunk))
+	if chunkLn == 0 {
+		return errors.New("empty chunk")
+	}
+
+	switch typ := t.cachedHeader.Type(); typ {
+	default:
+		return newBadRequestError(fmt.Sprintf("unsupported object type %v", typ))
+	case object.TypeTombstone, object.TypeLock:
+		return newNonEmptyPayloadError(typ)
+	case object.TypeRegular, object.TypeLink:
+	}
 
 	if !t.unpreparedObject {
 		// check if new chunk will overflow payload size
 		if t.writtenPayload+chunkLn > t.payloadSz {
-			return 0, ErrWrongPayloadSize
+			return ErrWrongPayloadSize
 		}
 
-		_, err = t.hash.Write(p)
+		_, err = t.hash.Write(chunk)
 		if err != nil {
 			return
 		}
 	}
 
-	n, err = t.nextTarget.Write(p)
-	if err == nil {
-		t.writtenPayload += uint64(n)
-	}
+	t.writtenPayload += chunkLn
 
 	err = t.checkQuotaLimits(t.cachedHeader, t.writtenPayload)
 
 	return
 }
 
-func (t *validatingTarget) Close() (oid.ID, error) {
+func (t *validatingTarget) checkFinishedPayload() error {
 	if !t.unpreparedObject {
 		// check payload size correctness
 		if t.payloadSz != t.writtenPayload {
-			return oid.ID{}, ErrWrongPayloadSize
+			return ErrWrongPayloadSize
 		}
 
 		if !bytes.Equal(t.hash.Sum(nil), t.checksum) {
-			return oid.ID{}, fmt.Errorf("(%T) incorrect payload checksum", t)
+			return fmt.Errorf("(%T) incorrect payload checksum", t)
 		}
 	}
 
-	return t.nextTarget.Close()
+	return nil
 }
 
 func (t *validatingTarget) checkQuotaLimits(obj *object.Object, written uint64) error {
@@ -197,4 +202,190 @@ func (t *validatingTarget) checkQuotaLimits(obj *object.Object, written uint64) 
 	}
 
 	return nil
+}
+
+func verifyUnsealedHeader(hdr object.Object) error {
+	if hdr.Signature() != nil {
+		return errors.New("signature is already set")
+	}
+	if !hdr.GetID().IsZero() {
+		return errors.New("ID is already set")
+	}
+	if _, ok := hdr.PayloadChecksum(); ok {
+		return errors.New("payload checksum is already set")
+	}
+	if _, ok := hdr.PayloadHomomorphicHash(); ok { //nolint:staticcheck
+		return errors.New("homomorphic payload checksum is set")
+	}
+	if !hdr.GetParentID().IsZero() {
+		return errors.New("parent object ID is set")
+	}
+	if !hdr.GetPreviousID().IsZero() {
+		return errors.New("previous split part ID is set")
+	}
+	if !hdr.GetFirstID().IsZero() {
+		return errors.New("first split part ID is set")
+	}
+	if hdr.SplitID() != nil {
+		return errors.New("split ID is set")
+	}
+	if len(hdr.Children()) > 0 {
+		return errors.New("split children are set")
+	}
+	if hdr.Parent() != nil {
+		return errors.New("parent header and/or signature is set")
+	}
+	if _, ok := hdr.GetECPartInfo(); ok {
+		return errors.New("EC part info is set")
+	}
+	if len(hdr.ECPartHashes()) > 0 {
+		return errors.New("EC part hashes are set")
+	}
+	return nil
+}
+
+func (t *validatingTarget) initUnpreparedObject() {
+	t.cachedHeader.SetVersion(new(version.Current()))
+	t.cachedHeader.SetCreationEpoch(t.networkState.CurrentEpoch())
+	if t.sessionV2Token != nil {
+		t.cachedHeader.SetOwner(t.sessionV2Token.OriginalIssuer())
+		t.cachedHeader.SetSessionTokenV2(t.sessionV2Token)
+	} else if t.sessionV1Token != nil {
+		t.cachedHeader.SetOwner(t.sessionV1Token.Issuer())
+		t.cachedHeader.SetSessionToken(t.sessionV1Token)
+	}
+}
+
+func (t *validatingTarget) wrapReadChunkFuncWithChecks(fn slicer.ReadNextChunkFunc) slicer.ReadNextChunkFunc {
+	return func(ctx context.Context) ([]byte, error) {
+		chunk, err := fn(ctx)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if err := t.checkFinishedPayload(); err != nil {
+					return nil, err
+				}
+			}
+			return nil, err
+		}
+
+		if err := t.checkChunk(chunk); err != nil {
+			return nil, err
+		}
+
+		return chunk, nil
+	}
+}
+
+func readAllChunks(ctx context.Context, fn slicer.ReadNextChunkFunc) ([][]byte, error) {
+	var chunks [][]byte
+
+	for {
+		chunk, err := fn(ctx)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return chunks, nil
+			}
+			return nil, fmt.Errorf("read next payload chunk: %w", err)
+		}
+
+		if len(chunk) == 0 {
+			return nil, errors.New("read empty chunk without an error")
+		}
+
+		chunks = append(chunks, chunk)
+	}
+}
+
+func (t *validatingTarget) copyUnsealedRegularObjectPayload(ctx context.Context, readChunkFn slicer.ReadNextChunkFunc) (oid.ID, error) {
+	if err := verifyUnsealedHeader(*t.cachedHeader); err != nil {
+		return oid.ID{}, wrapBadRequestError(err)
+	}
+
+	if t.maxPayloadSz > math.MaxUint32 {
+		return oid.ID{}, fmt.Errorf("cannot split object: limit %d overflows uint32", t.maxPayloadSz)
+	}
+
+	t.initUnpreparedObject()
+	t.cachedHeader.SetPayloadSize(0)
+
+	readCheckedChunkFn := t.wrapReadChunkFuncWithChecks(readChunkFn)
+
+	var opts slicer.SplitChunkSeqOptions
+	if t.modifySplitLeafHook != nil {
+		opts.SetModifyLeafHeaderHook(t.modifySplitLeafHook)
+	}
+
+	return slicer.SplitChunkSeq(ctx, *t.cachedHeader, t.sessionSigner, uint32(t.maxPayloadSz), readCheckedChunkFn, t.distributedTarget.handleObject, opts)
+}
+
+func (t *validatingTarget) copyUnsealedTombstoneOrLockObjectPayload(ctx context.Context, typ object.Type, readChunkFn slicer.ReadNextChunkFunc) (oid.ID, error) {
+	err := verifyUnsealedHeader(*t.cachedHeader)
+	if err != nil {
+		return oid.ID{}, wrapBadRequestError(err)
+	}
+
+	payloadLen := t.cachedHeader.PayloadSize()
+	if payloadLen > 0 && payloadLen != math.MaxUint64 { // API-defined "unknown" value
+		return oid.ID{}, newNonEmptyPayloadError(typ)
+	}
+
+	if t.cachedHeader.AssociatedObject().IsZero() {
+		return oid.ID{}, newBadRequestError(fmt.Sprintf("missing associated object in object of %s type", typ))
+	}
+
+	_, err = readChunkFn(ctx)
+	if !errors.Is(err, io.EOF) {
+		if err != nil {
+			return oid.ID{}, fmt.Errorf("read chunk of %s object: %w", typ, err)
+		}
+		return oid.ID{}, newNonEmptyPayloadError(typ)
+	}
+
+	t.initUnpreparedObject()
+	t.cachedHeader.SetPayloadSize(0)
+	t.cachedHeader.SetPayloadChecksum(checksum.NewSHA256(emptyDataSHA256Hash))
+
+	if err := t.cachedHeader.SetIDWithSignature(t.sessionSigner); err != nil {
+		return oid.ID{}, err
+	}
+
+	return t.flushCollectedPayloadChunks(ctx, nil)
+}
+
+func (t *validatingTarget) copyUnsealedObjectPayload(ctx context.Context, readChunkFn slicer.ReadNextChunkFunc) (oid.ID, error) {
+	switch typ := t.cachedHeader.Type(); typ {
+	default:
+		return oid.ID{}, newBadRequestError(fmt.Sprintf("unsealed objects of %s type are unsupported", typ))
+	case object.TypeRegular:
+		return t.copyUnsealedRegularObjectPayload(ctx, readChunkFn)
+	case object.TypeTombstone, object.TypeLock:
+		return t.copyUnsealedTombstoneOrLockObjectPayload(ctx, typ, readChunkFn)
+	}
+}
+
+func (t *validatingTarget) copyPayload(ctx context.Context, readChunkFn slicer.ReadNextChunkFunc) (oid.ID, error) {
+	if t.unpreparedObject {
+		return t.copyUnsealedObjectPayload(ctx, readChunkFn)
+	}
+
+	readCheckedChunkFn := t.wrapReadChunkFuncWithChecks(readChunkFn)
+
+	chunks, err := readAllChunks(ctx, readCheckedChunkFn)
+	if err != nil {
+		return oid.ID{}, err
+	}
+
+	return t.flushCollectedPayloadChunks(ctx, chunks)
+}
+
+func (t *validatingTarget) flushCollectedPayloadChunks(ctx context.Context, chunks [][]byte) (oid.ID, error) {
+	err := t.distributedTarget.handleObject(ctx, *t.cachedHeader, chunks)
+	if err != nil {
+		if errors.Is(err, apistatus.ErrIncomplete) {
+			return t.cachedHeader.GetID(), err
+		}
+		return oid.ID{}, err
+	}
+
+	return t.cachedHeader.GetID(), nil
 }

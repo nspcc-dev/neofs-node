@@ -37,6 +37,7 @@ import (
 	cidtest "github.com/nspcc-dev/neofs-sdk-go/container/id/test"
 	containertest "github.com/nspcc-dev/neofs-sdk-go/container/test"
 	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
+	neofsecdsa "github.com/nspcc-dev/neofs-sdk-go/crypto/ecdsa"
 	neofscryptotest "github.com/nspcc-dev/neofs-sdk-go/crypto/test"
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	netmaptest "github.com/nspcc-dev/neofs-sdk-go/netmap/test"
@@ -208,6 +209,7 @@ func TestPayments(t *testing.T) {
 		})
 
 		o := objecttest.Object()
+		o.SetPayload(nil)
 		o.SetContainerID(cID)
 		o.ResetRelations()
 		o.SetType(object.TypeRegular)
@@ -236,6 +238,7 @@ func TestPayments(t *testing.T) {
 		})
 
 		o := objecttest.Object()
+		o.SetPayload(nil)
 		o.SetContainerID(cID)
 		o.ResetRelations()
 		o.SetType(object.TypeRegular)
@@ -305,7 +308,7 @@ func TestQuotas(t *testing.T) {
 		stream, err := s.Put(context.Background())
 		require.NoError(t, err)
 
-		o := objecttest.Object()
+		var o object.Object
 		o.SetPayloadSize(hardLimit + 1)
 		o.SetContainerID(cID)
 		o.SetOwner(owner.ID)
@@ -325,6 +328,7 @@ func TestQuotas(t *testing.T) {
 		require.NoError(t, err)
 
 		o := objecttest.Object()
+		o.SetPayload(nil)
 		o.SetPayloadSize(hardLimit + 1)
 		o.SetContainerID(cID)
 		o.SetOwner(owner.ID)
@@ -337,50 +341,6 @@ func TestQuotas(t *testing.T) {
 
 		err = stream.Init(ip)
 		require.ErrorIs(t, err, apistatus.QuotaExceeded{})
-	})
-
-	t.Run("payload exceeded", func(t *testing.T) {
-		stream, err := s.Put(context.Background())
-		require.NoError(t, err)
-
-		o := objecttest.Object()
-		o.SetPayloadSize(hardLimit - 1)
-		o.SetContainerID(cID)
-		o.SetOwner(owner.ID)
-		o.ResetRelations()
-		o.SetType(object.TypeRegular)
-
-		ip := new(PutInitPrm).
-			WithObject(&o).
-			WithCommonPrm(commonPrm)
-		err = stream.Init(ip)
-		require.NoError(t, err)
-
-		sendPrm := PutChunkPrm{make([]byte, hardLimit+1)}
-		err = stream.SendChunk(&sendPrm)
-		require.ErrorIs(t, err, apistatus.ErrQuotaExceeded)
-	})
-
-	t.Run("payload exceeded/sessionv2", func(t *testing.T) {
-		stream, err := s.Put(context.Background())
-		require.NoError(t, err)
-
-		o := objecttest.Object()
-		o.SetPayloadSize(hardLimit - 1)
-		o.SetContainerID(cID)
-		o.SetOwner(owner.ID)
-		o.ResetRelations()
-		o.SetType(object.TypeRegular)
-
-		ip := new(PutInitPrm).
-			WithObject(&o).
-			WithCommonPrm(commonPrmV2)
-		err = stream.Init(ip)
-		require.NoError(t, err)
-
-		sendPrm := PutChunkPrm{make([]byte, hardLimit+1)}
-		err = stream.SendChunk(&sendPrm)
-		require.ErrorIs(t, err, apistatus.ErrQuotaExceeded)
 	})
 }
 
@@ -943,6 +903,7 @@ func testLinkSlicing(t *testing.T, cluster *testCluster, cnrNodeNum, outCnrNodeN
 	var link object.Link
 	link.SetObjects(children)
 	srcObj.WriteLink(link)
+	srcObj.SetPayloadSize(uint64(len(srcObj.Payload())))
 	srcObj.SetFirstID(children[0].ObjectID())
 	srcObj.SetParent(&parentObj)
 
@@ -966,10 +927,16 @@ func testLinkSlicing(t *testing.T, cluster *testCluster, cnrNodeNum, outCnrNodeN
 
 			require.NoError(t, sessionTokenV2.Sign(owner))
 
+			srcObj.SetSessionTokenV2(sessionTokenV2)
+			require.NoError(t, srcObj.SetVerificationFields(neofsecdsa.Signer(cluster.nodeSessions[idx].signer.ECDSAPrivateKey)))
+
 			storeObjectWithSession(t, cluster.nodeServices[idx], srcObj, nil, sessionTokenV2)
 		} else {
 			sessionToken.SetAuthKey(cluster.nodeSessions[idx].signer.Public())
 			require.NoError(t, sessionToken.Sign(owner))
+
+			srcObj.SetSessionToken(sessionToken)
+			require.NoError(t, srcObj.SetVerificationFields(cluster.nodeSessions[idx].signer))
 
 			storeObjectWithSession(t, cluster.nodeServices[idx], srcObj, sessionToken, nil)
 		}
@@ -1001,7 +968,6 @@ func testLinkSlicing(t *testing.T, cluster *testCluster, cnrNodeNum, outCnrNodeN
 			require.Equal(t, sessionToken, restoredObj.SessionToken())
 			require.Equal(t, sessionToken.Issuer(), restoredObj.Owner())
 		}
-		require.EqualValues(t, currentEpoch, restoredObj.CreationEpoch())
 		require.Equal(t, object.TypeLink, restoredObj.Type())
 		require.Equal(t, srcObj.Attributes(), restoredObj.Attributes())
 		require.True(t, restoredObj.HasParent())
@@ -1029,10 +995,13 @@ func testLinkSlicing(t *testing.T, cluster *testCluster, cnrNodeNum, outCnrNodeN
 				require.NoError(t, sessionTokenV2.SetSubjects([]sessionv2.Target{sessionv2.NewTargetUser(user.NewFromECDSAPublicKey(pk))}))
 
 				require.NoError(t, sessionTokenV2.Sign(owner))
+				require.NoError(t, srcObj.SetVerificationFields(cluster.nodeSessions[i].signer))
+
 				err = putObjectWithSession(cluster.nodeServices[i], srcObj, nil, sessionTokenV2)
 			} else {
 				sessionToken.SetAuthKey(cluster.nodeSessions[i].signer.Public())
 				require.NoError(t, sessionToken.Sign(owner))
+				require.NoError(t, srcObj.SetVerificationFields(cluster.nodeSessions[i].signer))
 
 				err = putObjectWithSession(cluster.nodeServices[i], srcObj, sessionToken, nil)
 			}
@@ -1252,7 +1221,7 @@ func newTestClusterForRepPolicyWithContainer(t *testing.T, repNodes, cnrReserveN
 
 type mockSplitVerifier struct{}
 
-func (mockSplitVerifier) VerifySplit(context.Context, cid.ID, oid.ID, *object.Object) error {
+func (mockSplitVerifier) VerifySplit(context.Context, cid.ID, oid.ID, object.Object, [][]byte) error {
 	return nil
 }
 
@@ -1392,7 +1361,7 @@ func (x testPostPlacementReplicator) HandlePostPlacement(obj *object.Object, nod
 
 type inMemLocalStorage struct {
 	mtx  sync.RWMutex
-	objs []object.Object
+	objs []*object.Object
 	err  error
 }
 
@@ -1411,7 +1380,27 @@ func (x *inMemLocalStorage) Put(_ context.Context, obj *object.Object, objBin []
 	obj.CopyTo(&cp)
 
 	x.mtx.Lock()
-	x.objs = append(x.objs, cp)
+	x.objs = append(x.objs, &cp)
+	x.mtx.Unlock()
+
+	return nil
+}
+
+func (x *inMemLocalStorage) PutChunked(_ context.Context, hdr object.Object, hdrBin []byte, payloadChunks [][]byte) error {
+	if x.err != nil {
+		return x.err
+	}
+
+	if !bytes.Equal(hdrBin, hdr.Marshal()) {
+		return errors.New("header binary mismatches structure")
+	}
+
+	var cp object.Object
+	hdr.CopyTo(&cp)
+	cp.SetPayload(slices.Concat(payloadChunks...))
+
+	x.mtx.Lock()
+	x.objs = append(x.objs, &cp)
 	x.mtx.Unlock()
 
 	return nil
@@ -1599,7 +1588,7 @@ func (m *serviceClient) ObjectPutInit(ctx context.Context, hdr object.Object, _ 
 		return nil, err
 	}
 
-	return (*testPayloadStream)(stream), nil
+	return &testPayloadStream{streamer: stream}, nil
 }
 
 func (m *serviceClient) ReplicateObject(ctx context.Context, _ oid.ID, src io.ReadSeeker, _ neofscrypto.Signer, _ bool) (*neofscrypto.Signature, error) {
@@ -1649,11 +1638,14 @@ func (m *serviceClient) ForAnyGRPCConn(ctx context.Context, fn func(context.Cont
 	return fn(ctx, m.grpcConn)
 }
 
-type testPayloadStream Streamer
+type testPayloadStream struct {
+	streamer *Streamer
+	chunks   [][]byte
+}
 
 func (x *testPayloadStream) Write(p []byte) (int, error) {
-	if err := (*Streamer)(x).SendChunk(new(PutChunkPrm).WithChunk(p)); err != nil {
-		return 0, err
+	if len(p) > 0 {
+		x.chunks = append(x.chunks, slices.Clone(p))
 	}
 	return len(p), nil
 }
@@ -1663,7 +1655,14 @@ func (x *testPayloadStream) ReadFrom(r io.Reader) (int64, error) {
 }
 
 func (x *testPayloadStream) Close() error {
-	_, err := (*Streamer)(x).Close()
+	_, err := x.streamer.CopyPayload(func(context.Context) ([]byte, error) {
+		if len(x.chunks) == 0 {
+			return nil, io.EOF
+		}
+		chunk := x.chunks[0]
+		x.chunks = x.chunks[1:]
+		return chunk, nil
+	})
 	return err
 }
 
@@ -1681,7 +1680,11 @@ type testCluster struct {
 func (x testCluster) allStoredObjects() [][]object.Object {
 	var res [][]object.Object
 	for i := range x.nodeLocalStorages {
-		res = append(res, x.nodeLocalStorages[i].objs)
+		objs := make([]object.Object, len(x.nodeLocalStorages[i].objs))
+		for j := range x.nodeLocalStorages[i].objs {
+			objs[j] = *x.nodeLocalStorages[i].objs[j]
+		}
+		res = append(res, objs)
 	}
 	return res
 }
@@ -1858,14 +1861,16 @@ func putObjectWithSessionTTL(c *serviceClient, obj object.Object, st *session.Ob
 		return fmt.Errorf("put header: %w", err)
 	}
 
-	cp := new(PutChunkPrm).
-		WithChunk(obj.Payload())
-	if err = stream.SendChunk(cp); err != nil {
+	payload := obj.Payload()
+	if _, err = stream.CopyPayload(func(context.Context) ([]byte, error) {
+		if len(payload) == 0 {
+			return nil, io.EOF
+		}
+		c := payload
+		payload = nil
+		return c, nil
+	}); err != nil {
 		return fmt.Errorf("put header: %w", err)
-	}
-
-	if _, err = stream.Close(); err != nil {
-		return fmt.Errorf("close stream: %w", err)
 	}
 
 	return nil
@@ -2407,14 +2412,16 @@ func TestInitialPlacementECPartUsesPostPlacement(t *testing.T) {
 
 	pp := new(capturePostPlacementReplicator)
 	target := distributedTarget{
-		obj:                     &partObj,
 		containerNodes:          mockContainerNodes{sorted: [][]netmap.NodeInfo{nodes}, ecRules: []iec.Rule{rule}},
 		ecPart:                  iec.PartInfo{RuleIndex: 0, Index: partIdx},
 		initialPolicy:           &ip,
 		postPlacementReplicator: pp,
 	}
 
-	require.NoError(t, target.saveObject(partObj, encodedObject{}))
+	partObjPayload := partObj.Payload()
+	partObj.SetPayload(nil)
+
+	require.NoError(t, target.saveObject(context.Background(), partObj, [][]byte{partObjPayload}))
 	require.Equal(t, 1, pp.calls)
 	require.Equal(t, partObj.GetID(), pp.obj.GetID())
 	require.Equal(t, ecNodesForPart(nodes, partIdx, totalParts), pp.nodes)

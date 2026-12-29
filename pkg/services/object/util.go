@@ -162,3 +162,7 @@ func validUntilTime(ctx context.Context, v version.Version) uint64 {
 
 	return uint64(deadline.Unix())
 }
+
+func newInvalidPutStreamOneOfType(v any) error {
+	return fmt.Errorf("invalid object put stream part type %T", v)
+}

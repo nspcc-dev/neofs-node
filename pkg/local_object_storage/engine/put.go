@@ -22,6 +22,18 @@ var (
 	errPutShard = errors.New("could not put object to any shard")
 )
 
+type shardFunc = func(shardWrapper) error
+
+// PutChunked works like [StorageEngine.Put] but accepts required header binary
+// and chunked payload.
+func (e *StorageEngine) PutChunked(ctx context.Context, hdr object.Object, hdrBin []byte, payloadChunks [][]byte) error {
+	shardFn := func(sh shardWrapper) error {
+		return sh.PutChunked(hdr, hdrBin, payloadChunks)
+	}
+
+	return e.put(ctx, hdr, shardFn)
+}
+
 // Put saves an object to local storage. objBin and hdrLen parameters are
 // optional and used to optimize out object marshaling, when used both must
 // be valid.
@@ -37,6 +49,14 @@ var (
 // type and there is an object of [object.TypeTombstone] type associated with
 // the same target.
 func (e *StorageEngine) Put(ctx context.Context, obj *object.Object, objBin []byte) error {
+	shardFn := func(sh shardWrapper) error {
+		return sh.Put(obj, objBin)
+	}
+
+	return e.put(ctx, *obj, shardFn)
+}
+
+func (e *StorageEngine) put(ctx context.Context, hdr object.Object, shardFn shardFunc) error {
 	if e.metrics != nil {
 		defer elapsed(e.metrics.AddPutDuration)()
 	}
@@ -44,7 +64,7 @@ func (e *StorageEngine) Put(ctx context.Context, obj *object.Object, objBin []by
 	e.blockMtx.RLock()
 	defer e.blockMtx.RUnlock()
 
-	addr := obj.Address()
+	addr := hdr.Address()
 
 	err := e.preprocessPutLocked(addr)
 	if err != nil {
@@ -55,20 +75,22 @@ func (e *StorageEngine) Put(ctx context.Context, obj *object.Object, objBin []by
 	}
 
 	// API 2.18+ system objects handling
-	switch obj.Type() {
+	switch hdr.Type() {
 	case object.TypeTombstone, object.TypeLock, object.TypeLink:
 		// Broadcast object to ALL shards to ensure availability everywhere.
-		return e.broadcastObject(ctx, obj, objBin)
+		return e.broadcastObjectFunc(ctx, hdr, func(sh shardWrapper) error {
+			return e.putToShard(sh, addr, shardFn)
+		})
 	default:
 	}
 
-	shs, err := e.sortShardsForPut(*obj)
+	shs, err := e.sortShardsForPut(hdr)
 	if err != nil {
 		return err
 	}
 
 	for _, sh := range shs {
-		err = e.putToShard(sh, addr, obj, objBin)
+		err = e.putToShard(sh, addr, shardFn)
 		if err == nil || errors.Is(err, ierrors.ErrObjectExists) {
 			return nil
 		}
@@ -132,15 +154,15 @@ func (e *StorageEngine) checkExistsOnShard(sh shardWrapper, addr oid.Address) er
 	return nil
 }
 
-// putToShard puts object to sh.
+// putToShard calls shardFn on sh.
 // Returns error from shard put or errExists (if object is already stored there).
-func (e *StorageEngine) putToShard(sh shardWrapper, addr oid.Address, obj *object.Object, objBin []byte) error {
+func (e *StorageEngine) putToShard(sh shardWrapper, addr oid.Address, shardFn shardFunc) error {
 	err := e.checkExistsOnShard(sh, addr)
 	if err != nil {
 		return err
 	}
 
-	err = sh.Put(obj, objBin)
+	err = shardFn(sh)
 	if err != nil {
 		e.handleShardPutError(sh, err)
 	}
@@ -158,27 +180,28 @@ func (e *StorageEngine) handleShardPutError(sh shardWrapper, err error) {
 	e.reportShardError(sh, "could not put object to shard", err)
 }
 
-// broadcastObject stores object on ALL shards to ensure it's available everywhere.
-func (e *StorageEngine) broadcastObject(ctx context.Context, obj *object.Object, objBin []byte) error {
+// broadcastObjectFunc calls shardFn with address from hdr on ALL shards to
+// ensure it's available everywhere.
+func (e *StorageEngine) broadcastObjectFunc(ctx context.Context, hdr object.Object, shardFn shardFunc) error {
 	var (
 		allShards  = e.unsortedShards()
-		addr       = obj.Address()
+		addr       = hdr.Address()
 		goodShards = make([]shardWrapper, 0, len(allShards))
 		lastError  error
 		isFatal    bool
 	)
 
 	e.log.Debug("broadcasting object to all shards",
-		zap.Stringer("type", obj.Type()),
+		zap.Stringer("type", hdr.Type()),
 		zap.Stringer("addr", addr),
-		zap.Stringer("associated", obj.AssociatedObject()),
+		zap.Stringer("associated", hdr.AssociatedObject()),
 		zap.Int("shard_count", len(allShards)))
 
 	// Each write waits for its shard's disk: do them at the same time.
 	errs := make([]error, len(allShards))
 	var wg sync.WaitGroup
 	for i, sh := range allShards {
-		wg.Go(func() { errs[i] = e.putToShard(sh, addr, obj, objBin) })
+		wg.Go(func() { errs[i] = shardFn(sh) })
 	}
 	wg.Wait()
 
@@ -188,14 +211,14 @@ func (e *StorageEngine) broadcastObject(ctx context.Context, obj *object.Object,
 			goodShards = append(goodShards, sh)
 			if errors.Is(err, ierrors.ErrObjectExists) {
 				e.log.Debug("object already exists on shard during broadcast",
-					zap.Stringer("type", obj.Type()),
-					zap.Stringer("associated", obj.AssociatedObject()),
+					zap.Stringer("type", hdr.Type()),
+					zap.Stringer("associated", hdr.AssociatedObject()),
 					zap.Stringer("shard", sh.ID()),
 					zap.Stringer("addr", addr))
 			} else {
 				e.log.Debug("successfully put object on shard during broadcast",
-					zap.Stringer("type", obj.Type()),
-					zap.Stringer("associated", obj.AssociatedObject()),
+					zap.Stringer("type", hdr.Type()),
+					zap.Stringer("associated", hdr.AssociatedObject()),
 					zap.Stringer("shard", sh.ID()),
 					zap.Stringer("addr", addr))
 			}
@@ -213,17 +236,17 @@ func (e *StorageEngine) broadcastObject(ctx context.Context, obj *object.Object,
 		}
 
 		e.log.Warn("failed to put object on shard during broadcast",
-			zap.Stringer("type", obj.Type()),
+			zap.Stringer("type", hdr.Type()),
 			zap.Stringer("shard", sh.ID()),
 			zap.Stringer("addr", addr),
-			zap.Stringer("associated", obj.AssociatedObject()),
+			zap.Stringer("associated", hdr.AssociatedObject()),
 			zap.Error(err))
 	}
 
 	e.log.Debug("object broadcast completed",
-		zap.Stringer("type", obj.Type()),
+		zap.Stringer("type", hdr.Type()),
 		zap.Stringer("addr", addr),
-		zap.Stringer("associated", obj.AssociatedObject()),
+		zap.Stringer("associated", hdr.AssociatedObject()),
 		zap.Error(lastError),
 		zap.Bool("isFatal", isFatal),
 		zap.Int("success_count", len(goodShards)),
@@ -243,7 +266,7 @@ func (e *StorageEngine) broadcastObject(ctx context.Context, obj *object.Object,
 	}
 
 	if isFatal || len(goodShards) == 0 {
-		return fmt.Errorf("failed to broadcast %s object to any shard, last error: %w", obj.Type(), lastError)
+		return fmt.Errorf("failed to broadcast %s object to any shard, last error: %w", hdr.Type(), lastError)
 	}
 
 	return nil

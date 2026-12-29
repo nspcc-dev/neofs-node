@@ -20,21 +20,15 @@ type ObjectStorage interface {
 	// Optional objBin parameter carries object encoded in a canonical NeoFS binary
 	// format.
 	Put(ctx context.Context, obj *object.Object, objBin []byte) error
+	// PutChunked works like [ObjectStorage.Put] but accepts required header binary
+	// and chunked payload.
+	PutChunked(ctx context.Context, hdr object.Object, hdrBin []byte, payloadChunks [][]byte) error
 	// IsLocked must clarify object's lock status.
 	IsLocked(ctx context.Context, addr oid.Address) (bool, error)
 }
 
-func putObjectLocally(ctx context.Context, storage ObjectStorage, obj *object.Object, enc *encodedObject) error {
-	var objBin []byte
-	if enc != nil && enc.pldOff > 0 {
-		objBin = enc.b[enc.hdrOff:]
-	}
-
-	if err := storage.Put(ctx, obj, objBin); err != nil {
-		return fmt.Errorf("could not put object to local storage: %w", err)
-	}
-
-	return nil
+func newLocalPutError(cause error) error {
+	return fmt.Errorf("could not put object to local storage: %w", cause)
 }
 
 // VerifyObjectHeader checks format of given object header.
@@ -107,5 +101,9 @@ func (p *Service) ValidateAndStoreObjectLocally(ctx context.Context, obj object.
 		return errors.New("payload SHA-256 checksum mismatch")
 	}
 
-	return putObjectLocally(ctx, p.localStore, &obj, nil)
+	if err := p.localStore.Put(ctx, &obj, nil); err != nil {
+		return newLocalPutError(err)
+	}
+
+	return nil
 }

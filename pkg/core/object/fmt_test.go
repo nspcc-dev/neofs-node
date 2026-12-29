@@ -682,7 +682,7 @@ func getParentChain(t *testing.T, nesting int) []object.Object {
 type testSplitVerifier struct {
 }
 
-func (t *testSplitVerifier) VerifySplit(ctx context.Context, cID cid.ID, firstID oid.ID, o *object.Object) error {
+func (t *testSplitVerifier) VerifySplit(ctx context.Context, cID cid.ID, firstID oid.ID, hdr object.Object, chunks [][]byte) error {
 	return nil
 }
 

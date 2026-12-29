@@ -113,9 +113,9 @@ func TestGetStream(t *testing.T) {
 			p := fsTree.treePath(addr)
 			require.NoError(t, util.MkdirAllX(filepath.Dir(p), fsTree.Permissions))
 			writeDataUnits = append(writeDataUnits, writeDataUnit{
-				id:   addr.Object(),
-				path: p,
-				data: obj.Marshal(),
+				id:         addr.Object(),
+				path:       p,
+				dataChunks: [][]byte{obj.Marshal()},
 			})
 		}
 		require.NoError(t, fsTree.writer.writeBatch(writeDataUnits))

@@ -8,10 +8,12 @@ import (
 	cryptorand "crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"io"
 	"math"
 	"math/big"
 	"net"
+	"slices"
 	"testing"
 	"time"
 
@@ -92,7 +94,7 @@ func (m mockedNetworkState) GetEpochBlockByTime(t uint32) (uint32, error) {
 type mockedMaxObjectSize struct{}
 
 func (m mockedMaxObjectSize) MaxObjectSize() uint64 {
-	return math.MaxUint64
+	return math.MaxUint32
 }
 
 type mockedContainerNodes struct {
@@ -156,6 +158,15 @@ type mockedObjectStorage struct {
 
 func (m *mockedObjectStorage) Put(_ context.Context, obj *object.Object, _ []byte) error {
 	m.lastObj = obj
+	return m.err
+}
+
+func (m *mockedObjectStorage) PutChunked(_ context.Context, hdr object.Object, hdrBin []byte, payloadChunks [][]byte) error {
+	if !bytes.Equal(hdr.Marshal(), hdrBin) {
+		return errors.New("header binary mismatches structure")
+	}
+	m.lastObj = &hdr
+	m.lastObj.SetPayload(slices.Concat(payloadChunks...))
 	return m.err
 }
 
@@ -421,7 +432,7 @@ func TestServer_Put(t *testing.T) {
 			}, errMsg: "outdated"},
 			{name: "repeated init is verified", change: func(initReq, chunkReq *protoobject.PutRequest) {
 				chunkReq.Body = initReq.Body
-			}, errMsg: "signature mismatch"},
+			}, errMsg: "unexpected init message"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				storage.lastObj = nil
