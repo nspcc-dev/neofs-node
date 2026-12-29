@@ -95,6 +95,7 @@ func TestReadEmbeddedContracts(t *testing.T) {
 		"NeoFS Notary Proxy": prm.ProxyContract.Common,
 		"NeoFS Reputation":   prm.ReputationContract.Common,
 		"NeoFS Access Box":   prm.AccessBoxContract.Common,
+		"NeoFS Statistics":   prm.StatisticsContract.Common,
 	} {
 		require.Equal(t, name, c.Manifest.Name)
 		require.NotEmpty(t, c.NEF.Script)
