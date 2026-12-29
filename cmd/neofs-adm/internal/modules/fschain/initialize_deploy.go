@@ -41,6 +41,7 @@ const (
 	netmapContract     = "netmap"
 	proxyContract      = "proxy"
 	reputationContract = "reputation"
+	statisticsContract = "statistics"
 )
 
 const (
@@ -67,6 +68,7 @@ var (
 		proxyContract,
 		reputationContract,
 		accessBoxContract,
+		statisticsContract,
 	}
 
 	fullContractList = append([]string{
@@ -193,6 +195,10 @@ func (c *initializeContext) updateContracts() error {
 
 		ctrHash, err := nnsReader.ResolveFSContract(ctrName)
 		if err != nil {
+			if ctrName == statisticsContract && isNNSNotFound(err) {
+				c.Command.Printf("%s contract is not deployed yet, skipping update.\n", ctrName)
+				continue
+			}
 			return fmt.Errorf("can't resolve hash for contract update: %w", err)
 		}
 
@@ -434,7 +440,7 @@ func (c *initializeContext) getContractDeployData(ctrHash util.Uint160, ctrName 
 			c.Contracts[containerContract].Hash,
 			keysParam,
 			configParam)
-	case proxyContract, accessBoxContract:
+	case proxyContract, accessBoxContract, statisticsContract:
 		items = nil
 	case reputationContract:
 	default:

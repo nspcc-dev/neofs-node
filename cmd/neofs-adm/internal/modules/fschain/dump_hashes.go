@@ -71,19 +71,32 @@ func dumpContractHashes(cmd *cobra.Command, _ []string) error {
 	}
 	contracts = append(contracts, contractList...)
 
-	for _, ctrName := range contracts {
-		h, err := nnsReader.ResolveFSContract(ctrName)
-		if err != nil {
-			return fmt.Errorf("can't resolve %s contract: %w", ctrName, err)
-		}
-		infos = append(infos, contractDumpInfo{name: ctrName, hash: h})
+	resolved, err := resolveContractDumpInfos(nnsReader, contracts)
+	if err != nil {
+		return err
 	}
+	infos = append(infos, resolved...)
 
 	fillContractVersion(cmd, c, infos)
 	fillContractExpiration(c, infos)
 	printContractInfo(cmd, infos)
 
 	return nil
+}
+
+func resolveContractDumpInfos(nnsReader *nns.ContractReader, contracts []string) ([]contractDumpInfo, error) {
+	infos := make([]contractDumpInfo, 0, len(contracts))
+	for _, ctrName := range contracts {
+		h, err := nnsReader.ResolveFSContract(ctrName)
+		if err != nil {
+			if ctrName == statisticsContract && isNNSNotFound(err) {
+				continue
+			}
+			return nil, fmt.Errorf("can't resolve %s contract: %w", ctrName, err)
+		}
+		infos = append(infos, contractDumpInfo{name: ctrName, hash: h})
+	}
+	return infos, nil
 }
 
 func dumpCustomZoneHashes(cmd *cobra.Command, nnsHash util.Uint160, zone string, c Client) error {
