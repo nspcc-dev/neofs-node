@@ -25,6 +25,8 @@ const (
 	NNSReputationContractName = nns.NameReputation
 	// NNSAccessBoxContractName is a name of the access box contract in NNS.
 	NNSAccessBoxContractName = nns.NameAccessBox
+	// NNSStatisticsContractName is a name of the statistics contract in NNS.
+	NNSStatisticsContractName = nns.NameStatistics
 )
 
 var (

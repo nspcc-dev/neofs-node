@@ -17,6 +17,18 @@ const (
 	RemoveContainerAttributeMethod = "removeAttribute"
 )
 
+// Various methods and constants of FS chain Statistics contract.
+const (
+	StatisticsMigrationStateMethod     = "migrationState"
+	PutStatisticsContainerReportMethod = "putContainerReport"
+	GetStatisticsReportsSummaryMethod  = "getContainerNodeReportSummary"
+
+	// StatisticsMigrationDone is returned by [StatisticsMigrationStateMethod]
+	// once migration from Container contract has completed
+	// (0 = not started, 1 = in progress, 2 = done).
+	StatisticsMigrationDone = 2
+)
+
 // CreateContainerParams are parameters of [CreateContainerMethod].
 type CreateContainerParams struct {
 	Container            []byte
