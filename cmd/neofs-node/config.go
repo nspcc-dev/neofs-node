@@ -121,10 +121,11 @@ type basics struct {
 	key          *keys.PrivateKey
 	binPublicKey []byte
 
-	cli  *client.Client
-	nCli *nmClient.Client
-	cCli *cntClient.Client
-	bCli *balanceClient.Client
+	cli      *client.Client
+	nCli     *nmClient.Client
+	cCli     *cntClient.Client
+	bCli     *balanceClient.Client
+	statsCli statisticsClient
 
 	// all caches are non-nil iff caching is enabled in config
 	containerCache     *ttlContainerStorage
@@ -560,6 +561,9 @@ func initBasics(c *cfg, key *keys.PrivateKey, stateStorage *state.PersistentStor
 	fatalOnErr(err)
 
 	b.cCli, err = cntClient.NewFromMorph(cli, b.containerSH)
+	fatalOnErr(err)
+
+	b.statsCli, err = newStatisticsClient(cli, b.cCli)
 	fatalOnErr(err)
 
 	b.nCli, err = nmClient.NewFromMorph(cli, b.netmapSH)
