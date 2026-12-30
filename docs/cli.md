@@ -92,6 +92,13 @@ These commands operate on a Storage Node or Inner Ring node over its local [cont
 | [`neofs-cli control shards dump`](./cli-commands/neofs-cli_control_shards_dump.md) | Dump shard metadata |
 | [`neofs-cli control shards flush-cache`](./cli-commands/neofs-cli_control_shards_flush-cache.md) | Clear shard cache |
 
+### 7.5 Metadata chains
+
+| Command | Purpose |
+| --- | --- |
+| [`neofs-cli control metachain list`](./cli-commands/neofs-cli_control_metachain_list.md) | List metadata chains with their state |
+| [`neofs-cli control metachain rpc`](./cli-commands/neofs-cli_control_metachain_rpc.md) | Call Neo RPC method in container's metadata chain |
+
 ## 8. gendoc: auto-generated docs
 
 - [`neofs-cli gendoc --dir <path>`](./cli-commands/neofs-cli_gendoc.md) scans the current command tree and emits Markdown (the files in this directory were produced this way).

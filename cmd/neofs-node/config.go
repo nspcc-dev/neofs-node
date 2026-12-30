@@ -181,7 +181,7 @@ type shared struct {
 	control *controlSvc.Server
 
 	metaService *meta.Meta
-	sidechain   *sidechain.SideChain
+	metaChains  *sidechain.Manager
 
 	containerPayments *paymentChecker
 }

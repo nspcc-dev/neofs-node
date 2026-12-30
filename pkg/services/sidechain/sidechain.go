@@ -2,8 +2,10 @@ package sidechain
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
-	"time"
+	"sync"
 
 	"github.com/nspcc-dev/neo-go/pkg/config"
 	"github.com/nspcc-dev/neo-go/pkg/core"
@@ -11,6 +13,7 @@ import (
 	"github.com/nspcc-dev/neo-go/pkg/core/state"
 	"github.com/nspcc-dev/neo-go/pkg/core/storage"
 	"github.com/nspcc-dev/neo-go/pkg/core/transaction"
+	"github.com/nspcc-dev/neo-go/pkg/neorpc"
 	"github.com/nspcc-dev/neo-go/pkg/network"
 	"github.com/nspcc-dev/neo-go/pkg/services/rpcsrv"
 	"github.com/nspcc-dev/neo-go/pkg/smartcontract/callflag"
@@ -20,117 +23,103 @@ import (
 	"go.uber.org/zap"
 )
 
+// ErrStopped is returned from operations with the stopped [SideChain].
+var ErrStopped = errors.New("metadata chain is stopped")
+
 // SideChain defines side chain that runs independently but with redefined
 // native contracts, see [metachain.NewCustomNatives] for details. It must
 // be created with [New].
 type SideChain struct {
-	logger    *zap.Logger
-	storage   storage.Store
 	core      *core.Blockchain
 	netServer *network.Server
 	rpcServer *rpcsrv.Server
 
 	magicNumber uint32
 
-	chErr chan error
+	// protects chain from being used after stop
+	stopMtx sync.RWMutex
+	stopped bool
 }
 
-// New creates [SideChain].
-func New(cfg config.Config, log *zap.Logger, errCh chan error) (*SideChain, error) {
-	store, err := storage.NewStore(cfg.ApplicationConfiguration.DBConfiguration)
-	if err != nil {
-		return &SideChain{}, fmt.Errorf("could not initialize storage: %w", err)
-	}
-	defer func() {
-		if err != nil {
-			closeErr := store.Close()
-			if closeErr != nil {
-				err = fmt.Errorf("%w; also failed to close blockchain storage: %w", err, closeErr)
-			}
-		}
-	}()
-
-	chain, err := core.NewBlockchain(store, cfg.Blockchain(), log.With(zap.String("subcomponent", "core chain")), metachaincore.NewCustomNatives)
-	if err != nil {
-		return &SideChain{}, fmt.Errorf("initializing meta block chain: %w", err)
-	}
+// New creates [SideChain]. If mux is set, it is used for incoming P2P
+// connections instead of the addresses from cfg. RPC server never listens to
+// the network, see [SideChain.CallRPC].
+func New(cfg config.Config, mux *network.Mux, log *zap.Logger) (*SideChain, error) {
+	cfg.ApplicationConfiguration.RPC.BasicService = config.BasicService{Enabled: true}
+	cfg.ApplicationConfiguration.RPC.TLSConfig = config.TLS{}
 
 	cfgServer, err := network.NewServerConfig(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("compose NeoGo server config from the base one: %w", err)
 	}
+	cfgServer.Mux = mux
+
+	store, err := storage.NewStore(cfg.ApplicationConfiguration.DBConfiguration)
+	if err != nil {
+		return nil, fmt.Errorf("could not initialize storage: %w", err)
+	}
+
+	chain, err := core.NewBlockchain(store, cfg.Blockchain(), log.With(zap.String("subcomponent", "core chain")), metachaincore.NewCustomNatives)
+	if err != nil {
+		return nil, closeOnError(store, fmt.Errorf("initializing meta block chain: %w", err))
+	}
 
 	netServer, err := network.NewServer(cfgServer, chain, chain.GetStateSyncModule(), log.With(zap.String("subcomponent", "network server")))
 	if err != nil {
-		return nil, fmt.Errorf("init NeoGo network server: %w", err)
+		return nil, closeOnError(store, fmt.Errorf("init NeoGo network server: %w", err))
 	}
 
-	chErr := make(chan error)
-	go func() {
-		for {
-			err, ok := <-chErr
-			if !ok {
-				return
-			}
-			errCh <- err
-		}
-	}()
-
-	rpcServer := rpcsrv.New(chain, cfg.ApplicationConfiguration.RPC, netServer, nil, log.With(zap.String("subcomponent", "rpc server")), chErr)
+	// error channel is for listeners only, and there are none of them
+	rpcServer := rpcsrv.New(chain, cfg.ApplicationConfiguration.RPC, netServer, nil, log.With(zap.String("subcomponent", "rpc server")), nil)
 	netServer.AddService(rpcServer)
 
 	return &SideChain{
-		logger:      log,
-		storage:     store,
 		core:        chain,
 		netServer:   netServer,
 		rpcServer:   rpcServer,
-		chErr:       chErr,
 		magicNumber: uint32(cfg.ProtocolConfiguration.Magic),
 	}, nil
 }
 
-// Run starts [SideChain]. Must be called only on instances created
-// with [New]. Blocked until either context is done or side chais is
-// in sync with specified seed nodes.
-// To cancel this func, [SideChain.Stop] should be called.
-func (s *SideChain) Run(ctx context.Context) error {
-	var err error
-	defer func() {
-		// note that we can't rely on the fact that the method never returns an error
-		// since this may not be forever
-		if err != nil {
-			closeErr := s.storage.Close()
-			if closeErr != nil {
-				err = fmt.Errorf("%w; also failed to close blockchain storage: %w", err, closeErr)
-			}
-		}
-	}()
-
-	go s.core.Run()
-	go s.netServer.Start()
-
-	t := time.NewTicker(time.Second)
-
-	for {
-		s.logger.Info("waiting for synchronization with the blockchain network...")
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("await state sync: %w", context.Cause(ctx))
-		case <-t.C:
-			if s.netServer.IsInSync() {
-				s.logger.Info("blockchain state successfully synchronized")
-				return nil
-			}
-		}
+func closeOnError(store storage.Store, err error) error {
+	if closeErr := store.Close(); closeErr != nil {
+		return fmt.Errorf("%w; also failed to close blockchain storage: %w", err, closeErr)
 	}
+	return err
 }
 
-// Stop stops the side chain. Must be called only after a successful [SideChain.Run].
+// Start starts [SideChain] and does not wait for its synchronization, see
+// [SideChain.Synced]. Optional subscribe is called when subscriptions are
+// already possible but no new block can be accepted yet. Started chain must be
+// stopped with [SideChain.Stop].
+func (s *SideChain) Start(subscribe func()) {
+	go s.core.Run()
+	if subscribe != nil {
+		subscribe()
+	}
+	s.netServer.Start()
+}
+
+// Stop stops the side chain. Must be called only once and only after
+// [SideChain.Start]. Subscribers must read their channels until Stop returns.
 func (s *SideChain) Stop() {
+	s.stopMtx.Lock()
+	s.stopped = true
+	s.stopMtx.Unlock()
+
 	s.netServer.Shutdown()
 	s.core.Close()
-	close(s.chErr)
+}
+
+// Synced checks whether the chain has been synchronized with the network since
+// its start.
+func (s *SideChain) Synced() bool {
+	return s.netServer.IsInSync()
+}
+
+// Peers returns number of connected peers.
+func (s *SideChain) Peers() int {
+	return s.netServer.HandshakedPeersCount()
 }
 
 // Height returns the last known current height network is operating with.
@@ -143,6 +132,11 @@ func (s *SideChain) Height() uint32 {
 // [SideChain.SubscribeForNotifications] or [SideChain.SubscribeForBlocks]
 // to be notified about accepted chain changes.
 func (s *SideChain) AddTx(tx *transaction.Transaction) error {
+	s.stopMtx.RLock()
+	defer s.stopMtx.RUnlock()
+	if s.stopped {
+		return ErrStopped
+	}
 	return s.netServer.RelayTxnDirectly(tx)
 }
 
@@ -169,6 +163,12 @@ func (s *SideChain) SubscribeForBlocks(ch chan *block.Header) {
 // lead to an increased (or decreased) GAS comsumption due to possible chain
 // state differences.
 func (s *SideChain) TransactionTestInvocation(tx *transaction.Transaction) error {
+	s.stopMtx.RLock()
+	defer s.stopMtx.RUnlock()
+	if s.stopped {
+		return ErrStopped
+	}
+
 	ic, err := s.core.GetTestVM(trigger.Application, tx, nil)
 	if err != nil {
 		return fmt.Errorf("get test vm: %w", err)
@@ -183,4 +183,45 @@ func (s *SideChain) TransactionTestInvocation(tx *transaction.Transaction) error
 	}
 
 	return nil
+}
+
+// CallRPC performs Neo JSON-RPC call without network. Params must be either
+// empty or a JSON array. Errors of the call itself are returned as a part of
+// the JSON response. Subscriptions are not supported.
+func (s *SideChain) CallRPC(ctx context.Context, method string, params []byte) ([]byte, error) {
+	if method == "subscribe" || method == "unsubscribe" {
+		return nil, fmt.Errorf("method %q is not supported", method)
+	}
+
+	req := neorpc.Request{JSONRPC: neorpc.JSONRPCVersion, Method: method, ID: 1}
+	if len(params) > 0 {
+		var raw []json.RawMessage
+		if err := json.Unmarshal(params, &raw); err != nil {
+			return nil, fmt.Errorf("params are not a JSON array: %w", err)
+		}
+		for i := range raw {
+			req.Params = append(req.Params, raw[i])
+		}
+	}
+
+	s.stopMtx.RLock()
+	defer s.stopMtx.RUnlock()
+	if s.stopped {
+		return nil, ErrStopped
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	events := make(chan neorpc.Notification)
+	call := s.rpcServer.RegisterLocal(ctx, events)
+	defer func() {
+		cancel()
+		for range events { // closed by server
+		}
+	}()
+
+	resp, err := call(&req)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(resp)
 }

@@ -28,7 +28,11 @@ func (t *distributedTarget) encodeMetaIfRequested(obj object.Object) error {
 }
 
 func (t *distributedTarget) encodeObjectMetadata(obj object.Object) (*transaction.Transaction, []byte, error) {
-	currBlock := t.metaSvc.Height()
+	cnr := obj.GetContainerID()
+	magic, currBlock, err := t.metaSvc.ChainState(cnr)
+	if err != nil {
+		return nil, nil, err
+	}
 	currEpochDuration := t.fsState.CurrentEpochDuration()
 	expectedVUB := (uint64(currBlock)/currEpochDuration + 2) * currEpochDuration
 
@@ -49,9 +53,9 @@ func (t *distributedTarget) encodeObjectMetadata(obj object.Object) (*transactio
 	default:
 	}
 
-	tx, dataToSign := objectcore.EncodeChainMetaInfo(len(t.containerNodes.PrimaryCounts())+len(t.containerNodes.ECRules()), obj.GetContainerID(), obj.GetID(), firstObj, obj.GetPreviousID(),
-		obj.PayloadSize(), typ, deletedObj, lockedObj, expectedVUB, t.metaSvc.MagicNumber())
-	err := t.metaSvc.TransactionTestInvocation(tx)
+	tx, dataToSign := objectcore.EncodeChainMetaInfo(len(t.containerNodes.PrimaryCounts())+len(t.containerNodes.ECRules()), cnr, obj.GetID(), firstObj, obj.GetPreviousID(),
+		obj.PayloadSize(), typ, deletedObj, lockedObj, expectedVUB, magic)
+	err = t.metaSvc.TransactionTestInvocation(cnr, tx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("matadata chain transaction test invocation fail: %w", err)
 	}
@@ -91,7 +95,7 @@ func (t *distributedTarget) submitMetaCollection(ctx context.Context, o object.O
 		t.metaSvc.NotifyObjectSuccess(objAcceptedCh, objCopy, h)
 	}
 
-	err := t.metaSvc.SubmitObjectPut(t.metaCollection.metaTransaction, t.metadataSignatures())
+	err := t.metaSvc.SubmitObjectPut(o.GetContainerID(), t.metaCollection.metaTransaction, t.metadataSignatures())
 	if err != nil {
 		if await {
 			t.metaSvc.UnsubscribeFromObject(o.Address())

@@ -2599,8 +2599,12 @@ func (s *Server) metaInfoSignature(o object.Object) ([]byte, error) {
 	default:
 	}
 
+	magic, currentBlock, err := s.meta.ChainState(o.GetContainerID())
+	if err != nil {
+		return nil, err
+	}
+
 	var (
-		currentBlock         = s.meta.Height()
 		currentEpochDuration = s.fsChain.CurrentEpochDuration()
 		firstBlock           = (uint64(currentBlock)/currentEpochDuration + 1) * currentEpochDuration
 		secondBlock          = firstBlock + currentEpochDuration
@@ -2608,7 +2612,6 @@ func (s *Server) metaInfoSignature(o object.Object) ([]byte, error) {
 
 		oID         = o.GetID()
 		cID         = o.GetContainerID()
-		magic       = s.meta.MagicNumber()
 		payloadSize = o.PayloadSize()
 
 		repRulesLen                      = cnr.PlacementPolicy().NumberOfReplicas()

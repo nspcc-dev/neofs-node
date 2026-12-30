@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/nspcc-dev/neofs-node/pkg/services/sidechain"
 	metatest "github.com/nspcc-dev/neofs-node/pkg/util/meta/test"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
@@ -34,7 +33,6 @@ func (n *singleObjectMeta) Put(obj *object.Object) error {
 func TestMeta_Search(t *testing.T) {
 	m, err := New(Parameters{
 		Logger:  zaptest.NewLogger(t),
-		Chain:   &sidechain.SideChain{},
 		Path:    t.TempDir(),
 		Network: noopNetwork{},
 	})

@@ -50,6 +50,7 @@ func (c *Config) Normalize() {
 		&c.Storage,
 		&c.FSChain,
 		&c.Logger,
+		&c.Meta,
 		&c.Node,
 		&c.Object,
 		&c.Policer,

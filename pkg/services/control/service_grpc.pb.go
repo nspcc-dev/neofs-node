@@ -8,7 +8,6 @@ package control
 
 import (
 	context "context"
-
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
@@ -20,18 +19,20 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ControlService_HealthCheck_FullMethodName     = "/control.ControlService/HealthCheck"
-	ControlService_SetNetmapStatus_FullMethodName = "/control.ControlService/SetNetmapStatus"
-	ControlService_DropObjects_FullMethodName     = "/control.ControlService/DropObjects"
-	ControlService_ListShards_FullMethodName      = "/control.ControlService/ListShards"
-	ControlService_ListObjects_FullMethodName     = "/control.ControlService/ListObjects"
-	ControlService_SetShardMode_FullMethodName    = "/control.ControlService/SetShardMode"
-	ControlService_DumpShard_FullMethodName       = "/control.ControlService/DumpShard"
-	ControlService_RestoreShard_FullMethodName    = "/control.ControlService/RestoreShard"
-	ControlService_EvacuateShard_FullMethodName   = "/control.ControlService/EvacuateShard"
-	ControlService_FlushCache_FullMethodName      = "/control.ControlService/FlushCache"
-	ControlService_ObjectStatus_FullMethodName    = "/control.ControlService/ObjectStatus"
-	ControlService_ReviveObject_FullMethodName    = "/control.ControlService/ReviveObject"
+	ControlService_HealthCheck_FullMethodName        = "/control.ControlService/HealthCheck"
+	ControlService_SetNetmapStatus_FullMethodName    = "/control.ControlService/SetNetmapStatus"
+	ControlService_DropObjects_FullMethodName        = "/control.ControlService/DropObjects"
+	ControlService_ListShards_FullMethodName         = "/control.ControlService/ListShards"
+	ControlService_ListObjects_FullMethodName        = "/control.ControlService/ListObjects"
+	ControlService_SetShardMode_FullMethodName       = "/control.ControlService/SetShardMode"
+	ControlService_DumpShard_FullMethodName          = "/control.ControlService/DumpShard"
+	ControlService_RestoreShard_FullMethodName       = "/control.ControlService/RestoreShard"
+	ControlService_EvacuateShard_FullMethodName      = "/control.ControlService/EvacuateShard"
+	ControlService_FlushCache_FullMethodName         = "/control.ControlService/FlushCache"
+	ControlService_ObjectStatus_FullMethodName       = "/control.ControlService/ObjectStatus"
+	ControlService_ReviveObject_FullMethodName       = "/control.ControlService/ReviveObject"
+	ControlService_ListMetadataChains_FullMethodName = "/control.ControlService/ListMetadataChains"
+	ControlService_MetadataChainRPC_FullMethodName   = "/control.ControlService/MetadataChainRPC"
 )
 
 // ControlServiceClient is the client API for ControlService service.
@@ -64,6 +65,10 @@ type ControlServiceClient interface {
 	ObjectStatus(ctx context.Context, in *ObjectStatusRequest, opts ...grpc.CallOption) (*ObjectStatusResponse, error)
 	// ReviveObject purge all removal marks from all metabases for object.
 	ReviveObject(ctx context.Context, in *ReviveObjectRequest, opts ...grpc.CallOption) (*ReviveObjectResponse, error)
+	// Returns metadata chains the node takes part in.
+	ListMetadataChains(ctx context.Context, in *ListMetadataChainsRequest, opts ...grpc.CallOption) (*ListMetadataChainsResponse, error)
+	// Performs Neo JSON-RPC call in the metadata chain of the container.
+	MetadataChainRPC(ctx context.Context, in *MetadataChainRPCRequest, opts ...grpc.CallOption) (*MetadataChainRPCResponse, error)
 }
 
 type controlServiceClient struct {
@@ -203,6 +208,26 @@ func (c *controlServiceClient) ReviveObject(ctx context.Context, in *ReviveObjec
 	return out, nil
 }
 
+func (c *controlServiceClient) ListMetadataChains(ctx context.Context, in *ListMetadataChainsRequest, opts ...grpc.CallOption) (*ListMetadataChainsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListMetadataChainsResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListMetadataChains_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlServiceClient) MetadataChainRPC(ctx context.Context, in *MetadataChainRPCRequest, opts ...grpc.CallOption) (*MetadataChainRPCResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MetadataChainRPCResponse)
+	err := c.cc.Invoke(ctx, ControlService_MetadataChainRPC_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlServiceServer is the server API for ControlService service.
 // All implementations should embed UnimplementedControlServiceServer
 // for forward compatibility.
@@ -233,6 +258,10 @@ type ControlServiceServer interface {
 	ObjectStatus(context.Context, *ObjectStatusRequest) (*ObjectStatusResponse, error)
 	// ReviveObject purge all removal marks from all metabases for object.
 	ReviveObject(context.Context, *ReviveObjectRequest) (*ReviveObjectResponse, error)
+	// Returns metadata chains the node takes part in.
+	ListMetadataChains(context.Context, *ListMetadataChainsRequest) (*ListMetadataChainsResponse, error)
+	// Performs Neo JSON-RPC call in the metadata chain of the container.
+	MetadataChainRPC(context.Context, *MetadataChainRPCRequest) (*MetadataChainRPCResponse, error)
 }
 
 // UnimplementedControlServiceServer should be embedded to have
@@ -277,6 +306,12 @@ func (UnimplementedControlServiceServer) ObjectStatus(context.Context, *ObjectSt
 }
 func (UnimplementedControlServiceServer) ReviveObject(context.Context, *ReviveObjectRequest) (*ReviveObjectResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ReviveObject not implemented")
+}
+func (UnimplementedControlServiceServer) ListMetadataChains(context.Context, *ListMetadataChainsRequest) (*ListMetadataChainsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListMetadataChains not implemented")
+}
+func (UnimplementedControlServiceServer) MetadataChainRPC(context.Context, *MetadataChainRPCRequest) (*MetadataChainRPCResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method MetadataChainRPC not implemented")
 }
 func (UnimplementedControlServiceServer) testEmbeddedByValue() {}
 
@@ -507,6 +542,42 @@ func _ControlService_ReviveObject_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_ListMetadataChains_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListMetadataChainsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListMetadataChains(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListMetadataChains_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListMetadataChains(ctx, req.(*ListMetadataChainsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlService_MetadataChainRPC_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MetadataChainRPCRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).MetadataChainRPC(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_MetadataChainRPC_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).MetadataChainRPC(ctx, req.(*MetadataChainRPCRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ControlService_ServiceDesc is the grpc.ServiceDesc for ControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -557,6 +628,14 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReviveObject",
 			Handler:    _ControlService_ReviveObject_Handler,
+		},
+		{
+			MethodName: "ListMetadataChains",
+			Handler:    _ControlService_ListMetadataChains_Handler,
+		},
+		{
+			MethodName: "MetadataChainRPC",
+			Handler:    _ControlService_MetadataChainRPC_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

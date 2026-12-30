@@ -71,10 +71,11 @@ func TestSync(t *testing.T) {
 				PingTimeout:       10 * time.Second,
 			},
 		},
-	}, log.Named("SN"), errCh)
+	}, nil, log.Named("SN"))
 	require.NoError(t, err)
-	require.NoError(t, sn.Run(ctx))
+	sn.Start(nil)
 	defer sn.Stop()
+	require.Eventually(t, sn.Synced, 20*time.Second, 50*time.Millisecond)
 
 	cli, err := ir.BuildWSClient(ctx)
 	require.NoError(t, err)

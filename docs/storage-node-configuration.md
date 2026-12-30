@@ -279,9 +279,14 @@ metadata:
   path: path/to/meta
 ```
 
-| Parameter         | Type       | Default value | Description                           |
-|-------------------|------------|---------------|---------------------------------------|
-| `path`            | `string`   |               | Path to meta data storages, required. |
+| Parameter   | Type     | Default value               | Description                                                                                                              |
+|-------------|----------|-----------------------------|--------------------------------------------------------------------------------------------------------------------------|
+| `path`      | `string` |                             | Path to meta data storages, required. Every container has its own metadata chain stored in a separate subdirectory.      |
+| `address`   | `string` | `:20334`                    | Address to listen Neo P2P on, `[host]:port[:announcedPort]`. It is shared by metadata chains of all containers.           |
+| `seed_port` | `uint16` | ports of the FS chain seeds | Port of the seed nodes for metadata chains. Hosts are always the same as the FS chain ones.                              |
+
+Metadata chains have no network RPC, use `neofs-cli control metachain` commands
+to inspect them.
 
 # `node` section
 

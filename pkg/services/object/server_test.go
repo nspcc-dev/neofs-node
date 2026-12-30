@@ -742,11 +742,7 @@ func TestServer_Replicate(t *testing.T) {
 			metaDataChainHeight = 456
 		)
 		testMetaSvc, err := metasvc.New(metasvc.Parameters{
-			Logger: zaptest.NewLogger(t),
-			Chain: &mockMetadataChain{
-				magicNumber: mNumber,
-				height:      metaDataChainHeight,
-			},
+			Logger:  zaptest.NewLogger(t),
 			Path:    t.TempDir(),
 			Network: mockNeofsNetwork{},
 		})
@@ -763,6 +759,11 @@ func TestServer_Replicate(t *testing.T) {
 			placementReps = make([]netmap.ReplicaDescriptor, 4)
 			placementEC   = make([]netmap.ECRule, 2)
 		)
+		testMetaSvc.AddChain(o.GetContainerID(), &mockMetadataChain{
+			magicNumber: mNumber,
+			height:      metaDataChainHeight,
+		})
+		t.Cleanup(func() { testMetaSvc.RemoveChain(o.GetContainerID()) })
 		policy.SetReplicas(placementReps)
 		policy.SetECRules(placementEC)
 		fsChain.cnr.SetPlacementPolicy(policy)
@@ -1032,6 +1033,8 @@ type mockMetadataChain struct {
 
 func (m mockMetadataChain) TransactionTestInvocation(tx *transaction.Transaction) error { return nil }
 
+func (m mockMetadataChain) Synced() bool { return true }
+
 func (m mockMetadataChain) Magic() uint32 {
 	return m.magicNumber
 }
@@ -1045,11 +1048,9 @@ func (m mockMetadataChain) AddTx(tx *transaction.Transaction) error {
 }
 
 func (m mockMetadataChain) SubscribeForBlocks(ch chan *block.Header) {
-	panic("unimplemented")
 }
 
 func (m mockMetadataChain) SubscribeForNotifications(ch chan *state.ContainedNotificationEvent) {
-	panic("unimplemented")
 }
 
 type mockConnections struct {
