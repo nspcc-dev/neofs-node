@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"math"
 	"slices"
@@ -64,6 +65,8 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	grpccodes "google.golang.org/grpc/codes"
+	"google.golang.org/grpc/encoding"
+	encodingproto "google.golang.org/grpc/encoding/proto"
 	"google.golang.org/grpc/mem"
 	grpcstatus "google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -413,7 +416,9 @@ func (x *putStream) handleChunk(req *protoobject.PutRequest, c []byte, sealedObj
 
 func (x *putStream) copyPayload(sealedObj bool, magicNumber uint64, failOnMaintenance bool) (*protoobject.PutResponse, error) {
 	readChunkFn := func(context.Context) ([]byte, error) {
-		req, err := x.grpcStream.Recv()
+		var reqBuffers mem.BufferSlice
+
+		err := x.grpcStream.RecvMsg(&reqBuffers)
 		if err != nil {
 			if errors.Is(err, io.EOF) && x.knownPayloadLength && x.recvBytes != x.expBytes {
 				return nil, putsvc.ErrWrongPayloadSize
@@ -421,14 +426,52 @@ func (x *putStream) copyPayload(sealedObj bool, magicNumber uint64, failOnMainte
 			return nil, err
 		}
 
-		//nolint:staticcheck // we must still support it yet
-		if c := req.GetBody().GetPayloadChunk().GetPayload(); len(c) > 0 {
-			x.server.metrics.AddPutPayload(len(c))
-		} else if c := req.GetBody().GetChunk(); len(c) > 0 {
-			x.server.metrics.AddPutPayload(len(c))
+		defer reqBuffers.Free()
+
+		req := new(protoobject.PutRequest)
+		if err = encoding.GetCodecV2(encodingproto.Name).Unmarshal(reqBuffers, req); err != nil {
+			return nil, newBadRequestError(fmt.Sprintf("invalid request protobuf: %v", err))
 		}
 
-		err = x.verifyChunkRequest(req, sealedObj, magicNumber, failOnMaintenance)
+		var verifyHdrBuffers *iprotobuf.BuffersSlice
+		var bodyBuffers *iprotobuf.BuffersSlice
+		var bodyOrdered bool
+
+		var scanReqOpts protoscan.ScanMessageOptions
+		scanReqOpts.InterceptNested = func(num protowire.Number, buffers iprotobuf.BuffersSlice) error {
+			//nolint:exhaustive
+			switch num {
+			case iprotobuf.FieldRequestBody:
+				if bodyBuffers != nil {
+					return errors.New("repeated body field")
+				}
+
+				var err error
+				bodyOrdered, err = protoscan.ScanMessageOrdered(buffers, protoscan.ObjectPutRequestBodyScheme, protoscan.ScanMessageOrderedOptions{})
+				if err != nil {
+					return fmt.Errorf("invalid body field protobuf: %w", err)
+				}
+				bodyBuffers = &buffers
+				return nil
+			case iprotobuf.FieldRequestVerificationHeader:
+				if verifyHdrBuffers != nil {
+					return errors.New("repeated verification header field")
+				}
+				verifyHdrBuffers = &buffers
+			}
+			return protoscan.ErrContinue
+		}
+
+		err = protoscan.ScanMessage(iprotobuf.NewBuffersSlice(reqBuffers), protoscan.ObjectPutRequestScheme, scanReqOpts)
+		if err != nil {
+			return nil, newBadRequestError(fmt.Sprintf("invalid request protobuf: %v", err))
+		}
+
+		if bodyBuffers == nil {
+			return nil, newBadRequestError(missingRequestBodyMessage)
+		}
+
+		err = x.verifyChunkRequest(req, *bodyBuffers, bodyOrdered, verifyHdrBuffers, sealedObj, magicNumber, failOnMaintenance)
 		if err != nil {
 			return nil, err
 		}
@@ -453,6 +496,8 @@ func (x *putStream) copyPayload(sealedObj bool, magicNumber uint64, failOnMainte
 			}
 			chunk = v.PayloadChunk.GetPayload()
 		}
+
+		x.server.metrics.AddPutPayload(len(chunk))
 
 		return chunk, nil
 	}
@@ -502,13 +547,27 @@ func (s *Server) verifyHeadingPutRequest(ctx context.Context, req *protoobject.P
 	return nil
 }
 
-func (x *putStream) verifyChunkRequest(req *protoobject.PutRequest, sealedObj bool, magicNumber uint64, failOnMaintenance bool) error {
+func (x *putStream) verifyChunkRequest(req *protoobject.PutRequest, bodyBuffers iprotobuf.BuffersSlice, bodyOrdered bool, verifyHdrBuffers *iprotobuf.BuffersSlice, sealedObj bool, magicNumber uint64, failOnMaintenance bool) error {
 	if util.NewSignatureSchemeRequest(x.initReq.MetaHeader) {
 		if req.MetaHeader != nil {
 			return newBadRequestError("meta header must be empty for chunk messages")
 		}
 		if !sealedObj {
-			err := icrypto.VerifyStreamRequestSignature(x.ctx, req, x.initReq.MetaHeader, magicNumber, protoobject.ObjectService_Put_FullMethodName, x.server.fsChain)
+			var lenBodyFn func() int
+			var hashBodyFn func(hash.Hash)
+			if bodyOrdered {
+				lenBodyFn = bodyBuffers.Len
+				hashBodyFn = func(h hash.Hash) {
+					_, _ = bodyBuffers.WriteTo(h)
+				}
+			} else {
+				lenBodyFn = req.Body.MarshaledSize
+				hashBodyFn = func(h hash.Hash) {
+					h.Write(protoencoding.MarshalMessage(req.Body))
+				}
+			}
+
+			err := icrypto.VerifyBinaryStreamRequestSignatureWithoutMeta(x.ctx, verifyHdrBuffers, x.initReq.MetaHeader, magicNumber, protoobject.ObjectService_Put_FullMethodName, x.server.fsChain, lenBodyFn, hashBodyFn)
 			if err != nil {
 				return err
 			}
@@ -536,10 +595,6 @@ func (x *putStream) verifyChunkRequest(req *protoobject.PutRequest, sealedObj bo
 
 	if x.server.fsChain.LocalNodeUnderMaintenance() && failOnMaintenance {
 		return apistatus.ErrNodeUnderMaintenance
-	}
-
-	if req.Body == nil {
-		return newBadRequestError(missingRequestBodyMessage)
 	}
 
 	return nil

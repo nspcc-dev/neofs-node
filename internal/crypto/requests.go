@@ -3,17 +3,22 @@ package crypto
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	stdhash "hash"
 
 	"github.com/nspcc-dev/neo-go/pkg/crypto/hash"
 	"github.com/nspcc-dev/neofs-node/pkg/network/peerauth"
 	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	neofscrypto "github.com/nspcc-dev/neofs-sdk-go/crypto"
 	protoencoding "github.com/nspcc-dev/neofs-sdk-go/proto/encoding"
+	"github.com/nspcc-dev/neofs-sdk-go/proto/protobuf"
+	"github.com/nspcc-dev/neofs-sdk-go/proto/protobuf/protoscan"
 	"github.com/nspcc-dev/neofs-sdk-go/proto/refs"
 	protosession "github.com/nspcc-dev/neofs-sdk-go/proto/session"
 	"github.com/nspcc-dev/neofs-sdk-go/user"
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 // VerifyRequestSignatures checks whether all request signatures are set and
@@ -33,7 +38,7 @@ func VerifyRequestSignature[B protoencoding.Message](ctx context.Context, req ne
 // using streamMeta to check whether an unsigned inter-node request is allowed
 // when req carries no meta header.
 func VerifyStreamRequestSignature[B protoencoding.Message](ctx context.Context, req neofscrypto.SignedRequest[B], streamMeta *protosession.RequestMetaHeader, magic uint64, method string, fsChain N3ScriptRunner) error {
-	if ctx != nil && !requestNeedsSignature(ctx, req.GetVerifyHeader(), streamMeta) {
+	if ctx != nil && !requestNeedsSignature(ctx, req.GetVerifyHeader() != nil, streamMeta) {
 		return nil
 	}
 
@@ -61,6 +66,49 @@ func VerifyStreamRequestSignature[B protoencoding.Message](ctx context.Context, 
 	return nil
 }
 
+// VerifyBinaryStreamRequestSignatureWithoutMeta is a binary alternative to
+// [VerifyStreamRequestSignature] for requests without meta header allowing to
+// customize request encoding.
+func VerifyBinaryStreamRequestSignatureWithoutMeta(ctx context.Context, verifyHdr *protobuf.BuffersSlice, streamMeta *protosession.RequestMetaHeader, magic uint64, method string, fsChain N3ScriptRunner, lenBodyFn func() int, hashBodyFn func(stdhash.Hash)) error {
+	if ctx != nil && !requestNeedsSignature(ctx, verifyHdr != nil, streamMeta) {
+		return nil
+	}
+
+	err := verifyBinaryRequestSignatureWithoutMeta(verifyHdr, magic, method, fsChain, lenBodyFn, hashBodyFn)
+	if err != nil {
+		var st apistatus.SignatureVerification
+		st.SetMessage(err.Error())
+		return st
+	}
+
+	return nil
+}
+
+func verifyBinaryRequestSignatureWithoutMeta(verifyHdr *protobuf.BuffersSlice, magic uint64, method string, fsChain N3ScriptRunner, lenBodyFn func() int, hashBodyFn func(stdhash.Hash)) error {
+	if verifyHdr == nil {
+		return errors.New("missing verification header") // TODO: share error
+	}
+
+	sig, err := parseRequestSignatureFromVerificationHeaderProtobuf(*verifyHdr)
+	if err != nil {
+		return err
+	}
+
+	h := sha256.New()
+
+	bodyLen := lenBodyFn()
+	if bodyLen > 0 {
+		var tag [1 + binary.MaxVarintLen64]byte
+		tag[0] = protobuf.TagBytes1
+		n := binary.PutUvarint(tag[1:], uint64(bodyLen))
+
+		h.Write(tag[:1+n])
+		hashBodyFn(h)
+	}
+
+	return verifyRequestSignDataWithoutMeta(sig, magic, method, fsChain, h.Sum(nil))
+}
+
 func verifyRequestSignatureWithoutMeta[B protoencoding.Message](req neofscrypto.SignedRequest[B], magic uint64, method string, fsChain N3ScriptRunner) error {
 	vh := req.GetVerifyHeader()
 	if vh == nil {
@@ -73,10 +121,15 @@ func verifyRequestSignatureWithoutMeta[B protoencoding.Message](req neofscrypto.
 
 	rawReq, sz := protoencoding.EncodeRequest(nil, req.GetBody(), req.GetMetaHeader())
 	reqHash := sha256.Sum256(rawReq[:sz])
+
+	return verifyRequestSignDataWithoutMeta(sig, magic, method, fsChain, reqHash[:])
+}
+
+func verifyRequestSignDataWithoutMeta(sig *refs.Signature, magic uint64, method string, fsChain N3ScriptRunner, reqSHA256Hash []byte) error {
 	sd := &refs.RequestSignData{
 		MagicNumber: magic,
 		Method:      method,
-		RequestHash: reqHash[:],
+		RequestHash: reqSHA256Hash,
 	}
 
 	if sig.Scheme == refs.SignatureScheme_N3 && fsChain != nil {
@@ -93,7 +146,7 @@ func verifyRequestSignatureWithoutMeta[B protoencoding.Message](req neofscrypto.
 // VerifyRequestSignaturesWithContext is same as [VerifyRequestSignatures], but
 // skips verification for an authenticated inter-node request with TTL equal to one.
 func VerifyRequestSignaturesWithContext[B protoencoding.Message](ctx context.Context, req neofscrypto.SignedRequest[B]) error {
-	if !requestNeedsSignature(ctx, req.GetVerifyHeader(), req.GetMetaHeader()) {
+	if !requestNeedsSignature(ctx, req.GetVerifyHeader() != nil, req.GetMetaHeader()) {
 		return nil
 	}
 	return verifyRequestSignatures(req, nil)
@@ -112,7 +165,7 @@ func verifyRequestSignatures[B protoencoding.Message](req neofscrypto.SignedRequ
 // VerifyRequestSignaturesN3 is same as [VerifyRequestSignatures] but supports
 // [neofscrypto.N3] scheme.
 func VerifyRequestSignaturesN3[B protoencoding.Message](ctx context.Context, req neofscrypto.SignedRequest[B], fsChain N3ScriptRunner) error {
-	if !requestNeedsSignature(ctx, req.GetVerifyHeader(), req.GetMetaHeader()) {
+	if !requestNeedsSignature(ctx, req.GetVerifyHeader() != nil, req.GetMetaHeader()) {
 		return nil
 	}
 	return verifyRequestSignatures(req, func(data, invocScript, verifScript []byte) error {
@@ -123,8 +176,8 @@ func VerifyRequestSignaturesN3[B protoencoding.Message](ctx context.Context, req
 	})
 }
 
-func requestNeedsSignature(ctx context.Context, vh *protosession.RequestVerificationHeader, meta *protosession.RequestMetaHeader) bool {
-	if vh != nil {
+func requestNeedsSignature(ctx context.Context, isVerifyHdrSet bool, meta *protosession.RequestMetaHeader) bool {
+	if isVerifyHdrSet {
 		return true
 	}
 	if meta == nil || meta.GetTtl() != 1 {
@@ -189,4 +242,62 @@ func GetRequestAuthor(vh *protosession.RequestVerificationHeader, meta *protoses
 func singleRequestSignature(m *protosession.RequestMetaHeader) bool {
 	return m != nil && m.Version != nil &&
 		(m.Version.Major > 2 || (m.Version.Major == 2 && m.Version.Minor >= 26))
+}
+
+func parseRequestSignatureFromVerificationHeaderProtobuf(verifyHdrBuffers protobuf.BuffersSlice) (*refs.Signature, error) {
+	var res *refs.Signature
+
+	var opts protoscan.ScanMessageOptions
+	opts.InterceptNested = func(num protowire.Number, buffers protobuf.BuffersSlice) error {
+		if num != protosession.FieldRequestVerificationHeaderRequestSignature {
+			return protoscan.ErrContinue
+		}
+
+		if res != nil {
+			return errors.New("repeated request signature field")
+		}
+
+		var err error
+		res, err = parseSignatureFromProtobuf(buffers)
+		return err
+	}
+
+	err := protoscan.ScanMessage(verifyHdrBuffers, protoscan.RequestVerificationHeaderScheme, opts)
+	if err != nil {
+		return nil, fmt.Errorf("invalid verification header: %w", err)
+	}
+
+	if res == nil {
+		return nil, errors.New("missing request signature")
+	}
+
+	return res, nil
+}
+
+func parseSignatureFromProtobuf(buffers protobuf.BuffersSlice) (*refs.Signature, error) {
+	var res refs.Signature
+
+	var opts protoscan.ScanMessageOptions
+	opts.InterceptBytes = func(num protowire.Number, buffers protobuf.BuffersSlice) error {
+		switch num {
+		default:
+			return protoscan.ErrContinue
+		case refs.FieldSignatureKey:
+			res.Key = buffers.ReadOnlyData()
+		case refs.FieldSignatureValue:
+			res.Sign = buffers.ReadOnlyData()
+		}
+		return nil
+	}
+	opts.InterceptEnum = func(num protowire.Number, e int32) error {
+		res.Scheme = refs.SignatureScheme(e)
+		return nil
+	}
+
+	err := protoscan.ScanMessage(buffers, protoscan.SignatureScheme, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	return &res, nil
 }
