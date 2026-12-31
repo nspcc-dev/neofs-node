@@ -266,7 +266,7 @@ func reportHandler(c *cfg, logger *zap.Logger) timer.Tick {
 				continue
 			}
 
-			err = c.cCli.PutReport(cnr, size, objsNum, c.publicKey())
+			err = c.statsCli.PutReport(cnr, size, objsNum, c.publicKey())
 			if err != nil {
 				l.Warn("put report to contract error", zap.Stringer("cid", cnr), zap.Error(err))
 				continue

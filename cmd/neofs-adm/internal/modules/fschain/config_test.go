@@ -43,3 +43,11 @@ func TestAccessBoxContractDeployData(t *testing.T) {
 	var c initializeContext
 	require.Nil(t, c.getContractDeployData(util.Uint160{}, accessBoxContract, nil))
 }
+
+func TestStatisticsContractDeployData(t *testing.T) {
+	require.Contains(t, contractList, statisticsContract)
+	require.Contains(t, fullContractList, statisticsContract)
+
+	var c initializeContext
+	require.Nil(t, c.getContractDeployData(util.Uint160{}, statisticsContract, nil))
+}

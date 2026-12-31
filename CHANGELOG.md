@@ -6,6 +6,7 @@ Changelog for NeoFS Node
 ### Added
 - Control service documentation (`docs/control-service.md`) highlighting local-only usage (#4421)
 - SN `netmap_status` metric with the node status in the network map (#4384)
+- Support for the dedicated `statistics` FS chain contract in IR, SN, and `neofs-adm`, SNs use it instead of `container` once migration is done (#4449)
 
 ### Fixed
 - `blobstor.allow_depth_change` set in `storage.shard_defaults` was ignored (#4400)

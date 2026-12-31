@@ -2,14 +2,17 @@ package fschain
 
 import (
 	"fmt"
+	"math/big"
 
 	"github.com/google/uuid"
 	"github.com/nspcc-dev/neo-go/pkg/config"
+	"github.com/nspcc-dev/neo-go/pkg/neorpc/result"
 	"github.com/nspcc-dev/neo-go/pkg/rpcclient/invoker"
 	"github.com/nspcc-dev/neo-go/pkg/util"
 	"github.com/nspcc-dev/neo-go/pkg/vm/stackitem"
 	cnrrpc "github.com/nspcc-dev/neofs-contract/rpc/container"
 	"github.com/nspcc-dev/neofs-contract/rpc/nns"
+	statsrpc "github.com/nspcc-dev/neofs-contract/rpc/statistics"
 	"github.com/nspcc-dev/neofs-node/cmd/neofs-adm/internal/modules/n3util"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	"github.com/spf13/cobra"
@@ -49,13 +52,20 @@ func reportsFunc(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("can't find NNS contract: %w", err)
 	}
-	cnrHash, err := nnsReader.ResolveFSContract(nns.NameContainer)
+	targetHash, useStats, err := resolveStatisticsTarget(inv, nnsReader)
 	if err != nil {
-		return fmt.Errorf("container contract hash resolution: %w", err)
+		return err
 	}
-	cnrReader := cnrrpc.NewReader(inv, cnrHash)
 
-	sID, iter, err := cnrReader.IterateReports(util.Uint256(cID))
+	var (
+		sID  uuid.UUID
+		iter result.Iterator
+	)
+	if useStats {
+		sID, iter, err = statsrpc.NewReader(inv, targetHash).IterateContainerReports(util.Uint256(cID))
+	} else {
+		sID, iter, err = cnrrpc.NewReader(inv, targetHash).IterateReports(util.Uint256(cID))
+	}
 	if err != nil {
 		return fmt.Errorf("iterator expansion: %w", err)
 	}
@@ -83,18 +93,33 @@ func reportsFunc(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 
-	var r cnrrpc.ContainerNodeReport
 	for i, item := range items {
-		err := r.FromStackItem(item)
-		if err != nil {
-			return fmt.Errorf("reading %d stackitem as a raw node report: %w", i, err)
+		var (
+			pubKey          fmt.Stringer
+			containerSize   *big.Int
+			numberOfObjects *big.Int
+			lastUpdateEpoch *big.Int
+			numberOfReports *big.Int
+		)
+		if useStats {
+			var r statsrpc.StatisticsContainerNodeReport
+			if err := r.FromStackItem(item); err != nil {
+				return fmt.Errorf("reading %d stackitem as a raw node report: %w", i, err)
+			}
+			pubKey, containerSize, numberOfObjects, lastUpdateEpoch, numberOfReports = r.PublicKey, r.ContainerSize, r.NumberOfObjects, r.LastUpdateEpoch, r.NumberOfReports
+		} else {
+			var r cnrrpc.ContainerNodeReport
+			if err := r.FromStackItem(item); err != nil {
+				return fmt.Errorf("reading %d stackitem as a raw node report: %w", i, err)
+			}
+			pubKey, containerSize, numberOfObjects, lastUpdateEpoch, numberOfReports = r.PublicKey, r.ContainerSize, r.NumberOfObjects, r.LastUpdateEpoch, r.NumberOfReports
 		}
 
-		cmd.Printf("Report #%d:\n  Reporter's pubic Key: %s:\n", i, r.PublicKey)
-		cmd.Printf("  Size: %d\n", r.ContainerSize)
-		cmd.Printf("  Objects: %d\n", r.NumberOfObjects)
-		cmd.Printf("  Update epoch: %d\n", r.LastUpdateEpoch)
-		cmd.Printf("  Reports number: %d\n", r.NumberOfReports)
+		cmd.Printf("Report #%d:\n  Reporter's pubic Key: %s:\n", i, pubKey)
+		cmd.Printf("  Size: %d\n", containerSize)
+		cmd.Printf("  Objects: %d\n", numberOfObjects)
+		cmd.Printf("  Update epoch: %d\n", lastUpdateEpoch)
+		cmd.Printf("  Reports number: %d\n", numberOfReports)
 		if i != len(items)-1 {
 			cmd.Println()
 		}
@@ -133,14 +158,21 @@ func loadSummaryFunc(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("can't find NNS contract: %w", err)
 	}
-	cnrHash, err := nnsReader.ResolveFSContract(nns.NameContainer)
+	targetHash, useStats, err := resolveStatisticsTarget(inv, nnsReader)
 	if err != nil {
-		return fmt.Errorf("container contract hash resolution: %w", err)
+		return err
 	}
-	cnrReader := cnrrpc.NewReader(inv, cnrHash)
 
 	if cID.IsZero() {
-		sID, iter, err := cnrReader.IterateAllReportSummaries()
+		var (
+			sID  uuid.UUID
+			iter result.Iterator
+		)
+		if useStats {
+			sID, iter, err = statsrpc.NewReader(inv, targetHash).IterateAllContainerReportSummaries()
+		} else {
+			sID, iter, err = cnrrpc.NewReader(inv, targetHash).IterateAllReportSummaries()
+		}
 		if err != nil {
 			return fmt.Errorf("failed to open session: %w", err)
 		}
@@ -172,21 +204,40 @@ func loadSummaryFunc(cmd *cobra.Command, args []string) error {
 					return fmt.Errorf("invalid container ID: %w", err)
 				}
 
-				var sum cnrrpc.ContainerNodeReportSummary
-				err = sum.FromStackItem(kv[1])
-				if err != nil {
-					return fmt.Errorf("decoding summary: %w", err)
+				var numberOfObjects, containerSize *big.Int
+				if useStats {
+					var sum statsrpc.StatisticsContainerNodeReportSummary
+					if err = sum.FromStackItem(kv[1]); err != nil {
+						return fmt.Errorf("decoding summary: %w", err)
+					}
+					numberOfObjects, containerSize = sum.NumberOfObjects, sum.ContainerSize
+				} else {
+					var sum cnrrpc.ContainerNodeReportSummary
+					if err = sum.FromStackItem(kv[1]); err != nil {
+						return fmt.Errorf("decoding summary: %w", err)
+					}
+					numberOfObjects, containerSize = sum.NumberOfObjects, sum.ContainerSize
 				}
 
-				cmd.Printf("%s: Number of objects: %d, container size: %d\n", cID, sum.NumberOfObjects, sum.ContainerSize)
+				cmd.Printf("%s: Number of objects: %d, container size: %d\n", cID, numberOfObjects, containerSize)
 			}
 		}
 	} else {
-		sum, err := cnrReader.GetNodeReportSummary(util.Uint256(cID))
-		if err != nil {
-			return fmt.Errorf("rpc call: %w", err)
+		var numberOfObjects, containerSize *big.Int
+		if useStats {
+			sum, err := statsrpc.NewReader(inv, targetHash).GetContainerNodeReportSummary(util.Uint256(cID))
+			if err != nil {
+				return fmt.Errorf("rpc call: %w", err)
+			}
+			numberOfObjects, containerSize = sum.NumberOfObjects, sum.ContainerSize
+		} else {
+			sum, err := cnrrpc.NewReader(inv, targetHash).GetNodeReportSummary(util.Uint256(cID))
+			if err != nil {
+				return fmt.Errorf("rpc call: %w", err)
+			}
+			numberOfObjects, containerSize = sum.NumberOfObjects, sum.ContainerSize
 		}
-		cmd.Printf("Number of objects: %d, container size: %d\n", sum.NumberOfObjects, sum.ContainerSize)
+		cmd.Printf("Number of objects: %d, container size: %d\n", numberOfObjects, containerSize)
 	}
 
 	return nil
