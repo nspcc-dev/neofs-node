@@ -69,9 +69,9 @@ post](https://chris.beams.io/posts/git-commit/) on how to write useful commit
 messages. Try following this template:
 
 ```
-[#Issue] <component> Summary
+<component>: summary
 
-Description
+Description.
 
 <Macros>
 
@@ -79,7 +79,7 @@ Description
 ```
 
 ```
-$ git commit -am '[#123] Add some feature'
+$ git commit -am 'neofs-cli: add some feature'
 ```
 
 ### Push to the branch
