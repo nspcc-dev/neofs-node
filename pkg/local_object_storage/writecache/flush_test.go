@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nspcc-dev/neofs-node/internal/testutil"
@@ -293,6 +294,156 @@ func TestFlushScheduler(t *testing.T) {
 		_, err := wc.Get(obj.addr)
 		require.Error(t, err)
 	}
+}
+
+func startFlushScheduler(t testing.TB, sizes []uint64, opts ...Option) (*cache, []oid.Address) {
+	t.Helper()
+
+	c := New(opts...).(*cache)
+	c.closeCh = make(chan struct{})
+
+	addrs := make([]oid.Address, len(sizes))
+	for i, sz := range sizes {
+		addrs[i] = oidtest.Address()
+		c.objCounters.Add(addrs[i], sz)
+	}
+
+	c.wg.Go(c.flushScheduler)
+	t.Cleanup(func() {
+		select {
+		case <-c.closeCh:
+		default:
+			close(c.closeCh)
+		}
+		c.wg.Wait()
+	})
+
+	return c, addrs
+}
+
+func flushObjsSlice(c *cache) []oid.Address {
+	var res []oid.Address
+	c.flushObjs.Range(func(k, _ any) bool {
+		res = append(res, k.(oid.Address))
+		return true
+	})
+	return res
+}
+
+func TestFlushSchedulerBatches(t *testing.T) {
+	const threshold = defaultMaxBatchTreshold
+
+	tests := []struct {
+		name        string
+		opts        []Option
+		sizes       []uint64
+		wantBatches [][]int
+	}{
+		{
+			name:        "two large objects",
+			sizes:       []uint64{threshold + 1, threshold + 2},
+			wantBatches: [][]int{{0}, {1}},
+		},
+		{
+			name:        "three large objects",
+			sizes:       []uint64{threshold + 1, threshold + 2, threshold + 3},
+			wantBatches: [][]int{{0}, {1}, {2}},
+		},
+		{
+			name:        "small followed by two large objects",
+			sizes:       []uint64{1, threshold + 1, threshold + 2},
+			wantBatches: [][]int{{0}, {1}, {2}},
+		},
+		{
+			name:        "max flush batch count 1",
+			opts:        []Option{WithMaxFlushBatchCount(1)},
+			sizes:       []uint64{1, 2, 3},
+			wantBatches: [][]int{{0}, {1}, {2}},
+		},
+		{
+			name:        "small objects exceeding max flush batch count",
+			opts:        []Option{WithMaxFlushBatchCount(2)},
+			sizes:       []uint64{1, 2, 3},
+			wantBatches: [][]int{{0, 1}, {2}},
+		},
+		{
+			name: "small objects exceeding max flush batch size",
+			opts: []Option{
+				WithMaxFlushBatchSize(10),
+				WithMaxFlushBatchThreshold(100),
+				WithMaxFlushBatchCount(10),
+			},
+			sizes:       []uint64{6, 7, 8},
+			wantBatches: [][]int{{0, 1}, {2}},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c, addrs := startFlushScheduler(t, tc.sizes, tc.opts...)
+
+				for _, wantIdx := range tc.wantBatches {
+					got := <-c.flushCh
+
+					want := make([]oid.Address, len(wantIdx))
+					for i, idx := range wantIdx {
+						want[i] = addrs[idx]
+					}
+					require.Equal(t, want, got)
+
+					for _, addr := range got {
+						c.flushObjs.Delete(addr)
+					}
+				}
+
+				synctest.Wait()
+				select {
+				case extra := <-c.flushCh:
+					t.Fatalf("unexpected extra flush batch: %v", extra)
+				default:
+				}
+				require.Empty(t, flushObjsSlice(c))
+			})
+		})
+	}
+}
+
+func TestFlushSchedulerInterrupt(t *testing.T) {
+	const threshold = defaultMaxBatchTreshold
+
+	startBlockedPreFlush := func(t *testing.T) *cache {
+		t.Helper()
+
+		c, addrs := startFlushScheduler(t, []uint64{1, 2, threshold + 1})
+
+		synctest.Wait()
+		time.Sleep(defaultMaxBatchDelay)
+		synctest.Wait()
+		require.ElementsMatch(t, addrs[:2], flushObjsSlice(c))
+
+		return c
+	}
+
+	t.Run("flushErrCh during pre-flush", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			c := startBlockedPreFlush(t)
+
+			c.flushErrCh <- struct{}{}
+			synctest.Wait()
+			require.Empty(t, flushObjsSlice(c))
+		})
+	})
+
+	t.Run("closeCh while blocked on send", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			c := startBlockedPreFlush(t)
+
+			close(c.closeCh)
+			c.wg.Wait()
+			require.Empty(t, flushObjsSlice(c))
+		})
+	})
 }
 
 func TestDynamicFlushing(t *testing.T) {
