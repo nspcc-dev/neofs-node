@@ -212,6 +212,32 @@ func TestGetStreamAfterErrors(t *testing.T) {
 		_, _, err = fsTree.ReadObject(newAddr, buf)
 		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	})
+
+	t.Run("zero-length combined entry", func(t *testing.T) {
+		addr := oidtest.Address()
+
+		objPath := tree.treePath(addr)
+		require.NoError(t, os.MkdirAll(filepath.Dir(objPath), 0755))
+
+		var prefix [combinedDataOff]byte
+		prefix[0] = combinedPrefix
+		prefix[1] = 0 // version 0
+		objID := addr.Object()
+		copy(prefix[combinedIDOff:combinedLengthOff], objID[:])
+		// The object length stays zero, so the entry has no data to read.
+		require.NoError(t, os.WriteFile(objPath, prefix[:], 0600))
+
+		// Both readers must return the error without panicking and close the
+		// opened file.
+		buf := make([]byte, 2*iobject.NonPayloadFieldsBufferLength)
+		_, reader, err := tree.ReadObject(addr, buf)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		require.Nil(t, reader)
+
+		_, reader, err = tree.GetStream(addr)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		require.Nil(t, reader)
+	})
 }
 
 func setupFSTree(t testing.TB, opts ...Option) *FSTree {
