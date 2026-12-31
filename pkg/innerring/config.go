@@ -12,6 +12,7 @@ import (
 	"github.com/nspcc-dev/neo-go/pkg/core/storage/dbconfig"
 	"github.com/nspcc-dev/neofs-contract/deploy"
 	"github.com/nspcc-dev/neofs-node/pkg/innerring/config"
+	"github.com/nspcc-dev/neofs-node/pkg/innerring/internal/blockchain"
 )
 
 // Various configuration paths.
@@ -106,6 +107,10 @@ func validateBlockchainConfig(cfg *config.Config) error {
 				return fmt.Errorf("value exceeds %q size: %d > %d", committeeKey, v, committeeSize)
 			}
 		}
+	}
+
+	if err = blockchain.ValidateGenesisGAS(cfgFSChainLocalConsensus.GasPerCommitteeInGenesis, cfgFSChainLocalConsensus.Committee.Len()); err != nil {
+		return fmt.Errorf("invalid '%s': %w", cfgPathFSChainLocalConsensus+".gas_per_committee_in_genesis", err)
 	}
 
 	var rpcSection = cfgPathFSChainLocalConsensus + ".rpc"

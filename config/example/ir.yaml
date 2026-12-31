@@ -102,6 +102,10 @@ fschain:
     set_roles_in_genesis: true # Optional flag for designating P2PNotary and NeoFSAlphabet roles to all
       # genesis block validators. The validators depend on 'committee' and, if set, 'validators_history'.
       # Must be 'true' or 'false'.
+    gas_per_committee_in_genesis: 10000 # Optional amount of whole GAS transferred from the standby validators
+      # account to each committee member in the genesis block. Defaults to 0 (no genesis transaction).
+      # Must be an unsigned integer; total transfers plus genesis transaction fees must leave at least 10 GAS
+      # on the standby validators account.
     keep_only_latest_state: true # Optional flag that specifies if MPT should only store the latest state.
     remove_untraceable_blocks: false # Optional flag that denotes whether old blocks should be removed
       # from cache and database.

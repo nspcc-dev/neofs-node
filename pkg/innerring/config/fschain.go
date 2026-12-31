@@ -94,6 +94,12 @@ type Consensus struct {
 	// Optional: by default, roles are unset.
 	SetRolesInGenesis bool `mapstructure:"set_roles_in_genesis"`
 
+	// Amount of whole GAS transferred from the standby validators account to each
+	// Committee member in the genesis block.
+	//
+	// Optional: defaults to 0 (no genesis transaction).
+	GasPerCommitteeInGenesis uint32 `mapstructure:"gas_per_committee_in_genesis"`
+
 	// KeepOnlyLatestState specifies if MPT should only store the latest state.
 	// If true, DB size will be smaller, but older roots won't be accessible.
 	// This value should remain the same for the same database.

@@ -76,6 +76,7 @@ fschain:
         interval: 30s
         timeout: 90s
     set_roles_in_genesis: true
+    gas_per_committee_in_genesis: 10000
 `,
 			wantErr: false,
 		},
@@ -244,6 +245,7 @@ func TestCheckForUnknownFieldsExample(t *testing.T) {
 					},
 				},
 				SetRolesInGenesis:               true,
+				GasPerCommitteeInGenesis:        10000,
 				KeepOnlyLatestState:             true,
 				RemoveUntraceableBlocks:         false,
 				P2PNotaryRequestPayloadPoolSize: 100,

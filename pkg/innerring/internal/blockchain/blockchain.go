@@ -13,19 +13,87 @@ import (
 	"github.com/nspcc-dev/neo-go/pkg/consensus"
 	"github.com/nspcc-dev/neo-go/pkg/core"
 	"github.com/nspcc-dev/neo-go/pkg/core/interop"
+	"github.com/nspcc-dev/neo-go/pkg/core/native/nativehashes"
 	"github.com/nspcc-dev/neo-go/pkg/core/native/noderoles"
 	"github.com/nspcc-dev/neo-go/pkg/core/storage"
 	"github.com/nspcc-dev/neo-go/pkg/core/storage/dbconfig"
 	"github.com/nspcc-dev/neo-go/pkg/core/transaction"
+	"github.com/nspcc-dev/neo-go/pkg/crypto/hash"
 	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
 	"github.com/nspcc-dev/neo-go/pkg/encoding/fixedn"
 	"github.com/nspcc-dev/neo-go/pkg/network"
 	"github.com/nspcc-dev/neo-go/pkg/rpcclient"
 	"github.com/nspcc-dev/neo-go/pkg/services/notary"
 	"github.com/nspcc-dev/neo-go/pkg/services/rpcsrv"
+	"github.com/nspcc-dev/neo-go/pkg/smartcontract"
 	"github.com/nspcc-dev/neofs-node/pkg/innerring/config"
 	"go.uber.org/zap"
 )
+
+const (
+	// System fee per GAS.transfer + ASSERT in the genesis transaction
+	// (0.15 GAS; measured ~0.10 GAS with NeoGo default fee factors).
+	genesisTransferSystemFee = 15_000_000
+	// Minimum whole GAS kept on the standby validators account to match
+	// neofs-contract's post-genesis validator balance threshold.
+	minStandbyValidatorsGAS = 10
+)
+
+// ValidateGenesisGAS checks that transferring amount whole GAS to each
+// committee member plus the genesis transaction fee leaves at least 10 GAS on
+// the standby validators account.
+func ValidateGenesisGAS(amount uint32, committeeSize int) error {
+	if amount == 0 {
+		return nil
+	}
+	if committeeSize <= 0 {
+		return errors.New("empty committee")
+	}
+
+	gasUnit := uint64(fixedn.Fixed8FromInt64(1))
+	maxSpend := uint64(core.DefaultInitialGAS) - minStandbyValidatorsGAS*gasUnit
+	if uint64(committeeSize) > maxSpend/genesisTransferSystemFee {
+		return fmt.Errorf("committee size %d is too large for genesis GAS distribution", committeeSize)
+	}
+
+	available := maxSpend - uint64(committeeSize)*genesisTransferSystemFee
+	maxPerMember := available / gasUnit / uint64(committeeSize)
+	if uint64(amount) > maxPerMember {
+		return fmt.Errorf("value %d for %d committee members exceeds maximum %d GAS", amount, committeeSize, maxPerMember)
+	}
+
+	return nil
+}
+
+func buildGenesisGASTransferTx(committee keys.PublicKeys, genesisValidatorsCount int, amount uint32) (*neogoconfig.GenesisTransaction, error) {
+	if err := ValidateGenesisGAS(amount, len(committee)); err != nil {
+		return nil, err
+	}
+
+	redeemScript, err := smartcontract.CreateDefaultMultiSigRedeemScript(committee[:genesisValidatorsCount].Copy())
+	if err != nil {
+		return nil, fmt.Errorf("create standby validators redeem script: %w", err)
+	}
+	from := hash.Hash160(redeemScript)
+
+	transferAmount := int64(fixedn.Fixed8FromInt64(int64(amount)))
+	b := smartcontract.NewBuilder()
+	for _, pub := range committee {
+		b.InvokeWithAssert(nativehashes.GasToken, "transfer", from, pub.GetScriptHash(), transferAmount, nil)
+	}
+	script, err := b.Script()
+	if err != nil {
+		return nil, fmt.Errorf("build genesis GAS transfer script: %w", err)
+	}
+	if len(script) > transaction.MaxScriptLength {
+		return nil, fmt.Errorf("genesis GAS transfer script length %d exceeds maximum %d", len(script), transaction.MaxScriptLength)
+	}
+
+	return &neogoconfig.GenesisTransaction{
+		Script:    script,
+		SystemFee: int64(len(committee)) * genesisTransferSystemFee,
+	}, nil
+}
 
 // Blockchain provides Neo blockchain services consumed by NeoFS Inner Ring
 // (hereinafter node). By design, Blockchain does not implement node specifics:
@@ -184,6 +252,14 @@ func New(cfg *config.Consensus, wallet *config.Wallet, errChan chan<- error, log
 			noderoles.P2PNotary:     cfg.Committee[:genesisValidatorsCount],
 			noderoles.NeoFSAlphabet: cfg.Committee[:genesisValidatorsCount],
 		}
+	}
+
+	if cfg.GasPerCommitteeInGenesis > 0 {
+		tx, err := buildGenesisGASTransferTx(cfg.Committee, cfgBaseProto.GetNumOfCNs(0), cfg.GasPerCommitteeInGenesis)
+		if err != nil {
+			return nil, fmt.Errorf("build genesis GAS transfer transaction: %w", err)
+		}
+		cfgBaseProto.Genesis.Transaction = tx
 	}
 
 	neowallet := neogoconfig.Wallet{
