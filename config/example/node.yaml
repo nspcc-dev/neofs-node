@@ -95,11 +95,8 @@ replicator:
 
 metadata:
   path: path/to/meta  # path to meta data storages, required
-  seed_port: 20334
-  p2p_addresses:
-    - "node1:20334"
-    - "node2:20334"
-  rpc_addresses: "localhost:30334"
+  address: "node1:20334"  # single P2P address for metadata chains of all containers (default: ":20334")
+  seed_port: 20334  # override ports of FS chain seed nodes for metadata chains (default: use FS chain addresses as is)
 
 storage:
   # note: shard configuration can be omitted for relay node (see `node.relay`)

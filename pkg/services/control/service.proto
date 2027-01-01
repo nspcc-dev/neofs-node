@@ -43,6 +43,12 @@ service ControlService {
 
     // ReviveObject purge all removal marks from all metabases for object.
     rpc ReviveObject (ReviveObjectRequest) returns (ReviveObjectResponse);
+
+    // Returns metadata chains the node takes part in.
+    rpc ListMetadataChains (ListMetadataChainsRequest) returns (ListMetadataChainsResponse);
+
+    // Performs Neo JSON-RPC call in the metadata chain of the container.
+    rpc MetadataChainRPC (MetadataChainRPCRequest) returns (MetadataChainRPCResponse);
 }
 
 // Health check request.
@@ -418,6 +424,82 @@ message ReviveObjectResponse {
     }
 
     // Body of revive object response message.
+    Body body = 1;
+
+    // Body signature.
+    Signature signature = 2;
+}
+
+// ListMetadataChains request.
+message ListMetadataChainsRequest {
+    // Request body structure.
+    message Body {
+    }
+
+    // Body of the request message.
+    Body body = 1;
+
+    // Body signature.
+    Signature signature = 2;
+}
+
+// ListMetadataChains response.
+message ListMetadataChainsResponse {
+    // Response body structure.
+    message Body {
+        // State of a single metadata chain.
+        message Chain {
+            // Container served by the chain.
+            bytes container_id = 1;
+            // Neo network magic of the chain.
+            uint32 magic = 2;
+            // Current height.
+            uint32 height = 3;
+            // Number of connected peers.
+            uint32 peers = 4;
+            // Whether the chain is synchronized with the network.
+            bool synced = 5;
+        }
+
+        // Chains sorted by container ID.
+        repeated Chain chains = 1;
+    }
+
+    // Body of the response message.
+    Body body = 1;
+
+    // Body signature.
+    Signature signature = 2;
+}
+
+// MetadataChainRPC request.
+message MetadataChainRPCRequest {
+    // Request body structure.
+    message Body {
+        // Container served by the chain.
+        bytes container_id = 1;
+        // Neo RPC method.
+        string method = 2;
+        // JSON array of the method's parameters. Empty value means no parameters.
+        bytes params = 3;
+    }
+
+    // Body of the request message.
+    Body body = 1;
+
+    // Body signature.
+    Signature signature = 2;
+}
+
+// MetadataChainRPC response.
+message MetadataChainRPCResponse {
+    // Response body structure.
+    message Body {
+        // JSON-RPC response, both successful and failed.
+        bytes response = 1;
+    }
+
+    // Body of the response message.
     Body body = 1;
 
     // Body signature.

@@ -50,7 +50,26 @@ type Blockchain struct {
 // New returns new Blockchain configured by the specified Config. New panics if
 // any required Config field is zero or unset. Resulting Blockchain is ready to
 // run. Launched Blockchain should be finally stopped.
-func New(cfg *config.Consensus, wallet *config.Wallet, errChan chan<- error, log *zap.Logger, customNatives ...func(cfg neogoconfig.ProtocolConfiguration) []interop.Contract) (res *Blockchain, err error) {
+func New(cfg *config.Consensus, wallet *config.Wallet, errChan chan<- error, log *zap.Logger) (*Blockchain, error) {
+	return newBlockchain(cfg, wallet, errChan, log, nil, nil)
+}
+
+// NewCustom is like [New], but uses the given protocol configuration and native
+// contracts. All protocol settings of cfg are ignored.
+func NewCustom(cfg *config.Consensus, protocol neogoconfig.ProtocolConfiguration, natives func(neogoconfig.ProtocolConfiguration) []interop.Contract,
+	wallet *config.Wallet, errChan chan<- error, log *zap.Logger) (*Blockchain, error) {
+	c := *cfg
+	c.Magic = uint32(protocol.Magic)
+	var err error
+	c.Committee, err = keys.NewPublicKeysFromStrings(protocol.StandbyCommittee)
+	if err != nil {
+		return nil, fmt.Errorf("invalid committee: %w", err)
+	}
+	return newBlockchain(&c, wallet, errChan, log, &protocol, natives)
+}
+
+func newBlockchain(cfg *config.Consensus, wallet *config.Wallet, errChan chan<- error, log *zap.Logger,
+	customProtocol *neogoconfig.ProtocolConfiguration, customNatives func(neogoconfig.ProtocolConfiguration) []interop.Contract) (res *Blockchain, err error) {
 	switch {
 	case cfg.Storage.Type == "":
 		panic("uninitialized storage config")
@@ -186,6 +205,10 @@ func New(cfg *config.Consensus, wallet *config.Wallet, errChan chan<- error, log
 		}
 	}
 
+	if customProtocol != nil {
+		*cfgBaseProto = *customProtocol
+	}
+
 	neowallet := neogoconfig.Wallet{
 		Path:     wallet.Path,
 		Password: wallet.Password,
@@ -259,7 +282,7 @@ func New(cfg *config.Consensus, wallet *config.Wallet, errChan chan<- error, log
 		}
 	}()
 
-	bc, err := core.NewBlockchain(bcStorage, cfgBase.Blockchain(), log, customNatives...)
+	bc, err := core.NewBlockchain(bcStorage, cfgBase.Blockchain(), log, customNatives)
 	if err != nil {
 		return nil, fmt.Errorf("init core blockchain component: %w", err)
 	}

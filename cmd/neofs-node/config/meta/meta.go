@@ -1,19 +1,28 @@
 package metaconfig
 
+// AddressDefault is a default address of metadata chains.
+const AddressDefault = ":20334"
+
 // Meta contains configuration for Meta service.
 type Meta struct {
+	// Path to the directory with metadata. Service is disabled if it is empty.
 	Path string `mapstructure:"path"`
 
-	// SeedPort of metadata chain network. Addresses will be used the same as
-	// the configured ones in FS chain.
-	SeedPort uint16 `mapstructure:"seed_port"`
-
-	// Network addresses to listen Neo metadata P2P on list in the form of
+	// Address to listen Neo P2P of all the metadata chains on in the form of
 	// "[host]:[port][:announcedPort]".
-	P2PAddresses []string `mapstructure:"p2p_addresses"`
-
-	// Neo RPC service configuration.
 	//
-	// Optional.
-	RPCAddresses []string `mapstructure:"rpc_addresses"`
+	// Optional: defaults to [AddressDefault].
+	Address string `mapstructure:"address"`
+
+	// SeedPort overrides ports of the FS chain seed nodes for metadata chains.
+	//
+	// Optional: by default, FS chain addresses are used as is.
+	SeedPort uint16 `mapstructure:"seed_port"`
+}
+
+// Normalize sets default values for unset fields.
+func (m *Meta) Normalize() {
+	if m.Address == "" {
+		m.Address = AddressDefault
+	}
 }

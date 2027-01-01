@@ -153,6 +153,9 @@ func initApp(c *cfg) {
 	c.workers = append(c.workers, newWorkerFromFunc(c.configWatcher))
 
 	if c.control != nil {
+		if c.metaChains != nil {
+			c.control.SetMetadataChains(c.metaChains)
+		}
 		c.control.MarkReady(
 			c.cfgObject.cfgLocalStorage.localStorage,
 			c.cfgObject.placement,
@@ -230,6 +233,10 @@ func (c *cfg) restartMorph() error {
 	}
 
 	updateLocalState(c, epoch, ni)
+
+	if c.metaChains != nil {
+		c.metaChains.Update()
+	}
 
 	// drop expired sessions if any has appeared while node was sleeping
 	c.privateTokenStore.RemoveOldTokens(epoch)

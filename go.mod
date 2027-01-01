@@ -2,6 +2,8 @@ module github.com/nspcc-dev/neofs-node
 
 go 1.26.0
 
+replace github.com/nspcc-dev/neo-go => ../neo-go
+
 require (
 	github.com/cenkalti/backoff/v4 v4.3.0
 	github.com/cheggaaa/pb/v3 v3.2.1
@@ -60,9 +62,9 @@ require (
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/mattn/go-runewidth v0.0.27 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
-	github.com/nspcc-dev/dbft v0.4.0 // indirect
+	github.com/nspcc-dev/dbft v0.4.1-0.20261027113520-3baff19bed01 // indirect
 	github.com/nspcc-dev/go-ordered-json v0.0.0-20260826165212-78b9a86d413c // indirect
-	github.com/nspcc-dev/neo-go/pkg/interop v0.0.0-20260827144453-45263cbaf873 // indirect
+	github.com/nspcc-dev/neo-go/pkg/interop v0.0.0-20261207171658-42f0f7b051aa // indirect
 	github.com/nspcc-dev/rfc6979 v0.2.4 // indirect
 	github.com/pelletier/go-toml/v2 v2.2.4 // indirect
 	github.com/pierrec/lz4 v2.6.1+incompatible // indirect

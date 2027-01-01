@@ -11,13 +11,14 @@ import (
 	"github.com/nspcc-dev/neo-go/pkg/core/block"
 	"github.com/nspcc-dev/neo-go/pkg/core/state"
 	"github.com/nspcc-dev/neo-go/pkg/core/transaction"
+	cidtest "github.com/nspcc-dev/neofs-sdk-go/container/id/test"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
 )
 
 // raceMetaChain sends into the subscribed channels as fast as possible from
-// goroutines Run does not wait on, like the real chain's delivery goroutine,
+// goroutines Meta does not wait on, like the real chain's delivery goroutine,
 // and records a panic instead of taking the test binary down with it.
 type raceMetaChain struct {
 	stop     chan struct{}
@@ -35,6 +36,7 @@ func newRaceMetaChain(t *testing.T) *raceMetaChain {
 	return c
 }
 
+func (c *raceMetaChain) Synced() bool                         { return true }
 func (c *raceMetaChain) Magic() uint32                        { return 0 }
 func (c *raceMetaChain) Height() uint32                       { return 0 }
 func (c *raceMetaChain) AddTx(*transaction.Transaction) error { panic("not used by Run") }
@@ -80,10 +82,10 @@ func (c *raceMetaChain) SubscribeForNotifications(ch chan *state.ContainedNotifi
 	})
 }
 
-// Run must leave the channels the chain sends into open: closing one while the
+// RemoveChain and Run must leave the channels the chain sends into open: closing one while the
 // chain is still delivering panics that delivery goroutine with "send on
 // closed channel", taking the node down on shutdown.
-func TestMeta_Run_DoesNotCloseChainFedChannels(t *testing.T) {
+func TestMeta_DoesNotCloseChainFedChannels(t *testing.T) {
 	// addMetrics registers collectors in the global default registerer, which
 	// another New in this package has already used; give this one its own.
 	defaultReg := prometheus.DefaultRegisterer
@@ -93,7 +95,6 @@ func TestMeta_Run_DoesNotCloseChainFedChannels(t *testing.T) {
 	chain := newRaceMetaChain(t)
 	m, err := New(Parameters{
 		Logger:  zaptest.NewLogger(t),
-		Chain:   chain,
 		Path:    t.TempDir(),
 		Network: noopNetwork{},
 	})
@@ -102,6 +103,9 @@ func TestMeta_Run_DoesNotCloseChainFedChannels(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 
+	cnr := cidtest.ID()
+	m.AddChain(cnr, chain)
+	time.AfterFunc(10*time.Millisecond, func() { m.RemoveChain(cnr) })
 	require.NoError(t, m.Run(ctx))
 
 	// Run has returned, so any close it performs has already happened; give

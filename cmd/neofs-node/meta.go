@@ -3,31 +3,29 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"path"
 	"slices"
 	"sync"
-	"time"
+	"sync/atomic"
 
-	"github.com/nspcc-dev/neo-go/pkg/config"
-	"github.com/nspcc-dev/neo-go/pkg/core/native/noderoles"
-	"github.com/nspcc-dev/neo-go/pkg/core/storage/dbconfig"
-	"github.com/nspcc-dev/neo-go/pkg/crypto/keys"
-	"github.com/nspcc-dev/neo-go/pkg/encoding/fixedn"
 	blobstorconfig "github.com/nspcc-dev/neofs-node/cmd/neofs-node/config/engine/shard/blobstor"
 	containercore "github.com/nspcc-dev/neofs-node/pkg/core/container"
-	"github.com/nspcc-dev/neofs-node/pkg/core/metachain/gas"
+	metachaincore "github.com/nspcc-dev/neofs-node/pkg/core/metachain"
 	netmapcore "github.com/nspcc-dev/neofs-node/pkg/core/netmap"
 	cntClient "github.com/nspcc-dev/neofs-node/pkg/morph/client/container"
+	"github.com/nspcc-dev/neofs-node/pkg/morph/event"
 	"github.com/nspcc-dev/neofs-node/pkg/network"
 	"github.com/nspcc-dev/neofs-node/pkg/services/meta"
 	getsvc "github.com/nspcc-dev/neofs-node/pkg/services/object/get"
 	"github.com/nspcc-dev/neofs-node/pkg/services/sidechain"
+	apistatus "github.com/nspcc-dev/neofs-sdk-go/client/status"
 	"github.com/nspcc-dev/neofs-sdk-go/container"
 	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	"github.com/nspcc-dev/neofs-sdk-go/netmap"
 	"github.com/nspcc-dev/neofs-sdk-go/object"
 	oid "github.com/nspcc-dev/neofs-sdk-go/object/id"
+	"github.com/nspcc-dev/neofs-sdk-go/user"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 )
@@ -108,6 +106,25 @@ func isContainerMine(id cid.ID, cnr container.Container, networkMap *netmap.NetM
 	return false
 }
 
+// listCurrent returns containers with enabled metadata which the node belongs to
+// at the current epoch.
+func (c *neofsNetwork) listCurrent() (map[cid.ID]struct{}, error) {
+	e, err := c.network.Epoch()
+	if err != nil {
+		return nil, fmt.Errorf("read current NeoFS epoch: %w", err)
+	}
+	return c.List(e)
+}
+
+// isContainerRemoved checks container presence in the FS chain bypassing caches.
+func (c *neofsNetwork) isContainerRemoved(id cid.ID) (bool, error) {
+	_, err := c.cnrClient.Get(id[:])
+	if errors.Is(err, apistatus.ErrContainerNotFound) {
+		return true, nil
+	}
+	return false, err
+}
+
 func (c *neofsNetwork) List(e uint64) (map[cid.ID]struct{}, error) {
 	actualContainers, err := c.cnrClient.List(nil)
 	if err != nil {
@@ -132,12 +149,19 @@ func (c *neofsNetwork) List(e uint64) (map[cid.ID]struct{}, error) {
 
 	var locM sync.Mutex
 	res := make(map[cid.ID]struct{})
+	var incomplete atomic.Bool
 	var wg errgroup.Group
+	wg.SetLimit(100)
 	for _, cID := range actualContainers {
 		wg.Go(func() error {
 			cnr, err := c.containers.Get(cID)
 			if err != nil {
-				return err
+				if errors.Is(err, apistatus.ErrContainerNotFound) {
+					// either removed after listing or not in the cache yet
+					incomplete.Store(true)
+					return nil
+				}
+				return fmt.Errorf("get container %s: %w", cID, err)
 			}
 
 			if c.isMineWithMeta(cID, cnr, networkMap) {
@@ -155,6 +179,10 @@ func (c *neofsNetwork) List(e uint64) (map[cid.ID]struct{}, error) {
 		return nil, err
 	}
 
+	if incomplete.Load() {
+		return res, nil
+	}
+
 	c.m.Lock()
 	c.prevCnrs = actualContainers
 	c.prevNetMap = networkMap
@@ -170,182 +198,75 @@ func initMeta(c *cfg) {
 		return
 	}
 
-	l := c.log.With(zap.String("component", "metadata chain (SN)"))
-
 	v, err := c.cfgMorph.client.GetVersion()
 	fatalOnErr(err)
 
 	fsChainProtocol := v.Protocol
-	standByCommittee := make([]string, 0, len(v.Protocol.StandbyCommittee))
-	for _, c := range v.Protocol.StandbyCommittee {
-		standByCommittee = append(standByCommittee, c.StringCompressed())
-	}
-
-	seedList, err := network.ChangePort(fsChainProtocol.SeedList, c.appCfg.Meta.SeedPort)
-	if err != nil {
-		fatalOnErr(fmt.Errorf("cannot apply new metadata chain seed ports to the FS chain ones: %w", err))
-	}
-
-	var chainCfg = config.Config{
-		ProtocolConfiguration: config.ProtocolConfiguration{
-			Genesis: config.Genesis{
-				MaxTraceableBlocks:          fsChainProtocol.MaxTraceableBlocks,
-				MaxValidUntilBlockIncrement: fsChainProtocol.MaxValidUntilBlockIncrement,
-				Roles: map[noderoles.Role]keys.PublicKeys{
-					noderoles.P2PNotary:     v.Protocol.StandbyCommittee,
-					noderoles.NeoFSAlphabet: v.Protocol.StandbyCommittee,
-				},
-				TimePerBlock: 50 * time.Millisecond,
-			},
-			Magic:                       fsChainProtocol.Network + 1,
-			Hardforks:                   metadataChainHardforks(),
-			MaxTraceableBlocks:          fsChainProtocol.MaxTraceableBlocks,
-			MaxValidUntilBlockIncrement: fsChainProtocol.MaxValidUntilBlockIncrement,
-			P2PSigExtensions:            true,
-			SeedList:                    seedList,
-			StandbyCommittee:            standByCommittee,
-			TimePerBlock:                50 * time.Millisecond,
-			MaxTimePerBlock:             20 * time.Second,
-			ValidatorsCount:             uint32(len(standByCommittee)),
-			VerifyTransactions:          true,
-		},
-		ApplicationConfiguration: config.ApplicationConfiguration{
-			RPC: config.RPC{
-				DirectRelay: true,
-			},
-			P2P: config.P2P{
-				Addresses: c.appCfg.Meta.P2PAddresses,
-				MinPeers:  len(seedList),
-			},
-			Relay: true,
-		},
-	}
-
-	chainCfg.ApplicationConfiguration.DBConfiguration = dbconfig.DBConfiguration{
-		Type: dbconfig.BoltDB,
-		BoltDBOptions: dbconfig.BoltDBOptions{
-			FilePath: path.Join(c.appCfg.Meta.Path, "chain_bolt.db"),
-		},
-	}
-
-	if len(c.appCfg.Meta.RPCAddresses) > 0 {
-		var rpcConfig config.RPC
-		rpcConfig.BasicService = config.BasicService{
-			Enabled:   true,
-			Addresses: c.appCfg.Meta.RPCAddresses,
+	seedList := fsChainProtocol.SeedList
+	if c.appCfg.Meta.SeedPort != 0 {
+		seedList, err = network.ChangePort(seedList, c.appCfg.Meta.SeedPort)
+		if err != nil {
+			fatalOnErr(fmt.Errorf("cannot apply new metadata chain seed ports to the FS chain ones: %w", err))
 		}
-
-		chainCfg.ApplicationConfiguration.RPC = rpcConfig
 	}
-
-	applyMetachainDefaults(&chainCfg)
-
-	err = chainCfg.ProtocolConfiguration.Validate()
-	fatalOnErr(err)
-
-	ch, err := sidechain.New(chainCfg, l, c.internalErr)
-	fatalOnErr(err)
-
-	c.sidechain = ch
-
-	c.workers = append(c.workers, &workerFromFunc{
-		fn: func(ctx context.Context) {
-			err := ch.Run(ctx)
-			if err != nil {
-				c.internalErr <- err
-			}
-		},
-	})
 
 	var batchFlushInterval = blobstorconfig.DefaultFlushInterval
 	if c.appCfg.Storage.Default.Blobstor.FlushInterval > 0 {
 		batchFlushInterval = c.appCfg.Storage.Default.Blobstor.FlushInterval
 	}
+	neofsNet := &neofsNetwork{
+		key:        c.binPublicKey,
+		cnrClient:  c.cCli,
+		containers: c.cnrSrc,
+		network:    c.netMapSource,
+		header:     c.cfgObject.getSvc,
+	}
 	c.metaService, err = meta.New(meta.Parameters{
-		Logger: c.log.With(zap.String("component", "metadata service")),
-		Chain:  c.sidechain,
-		Path:   c.appCfg.Meta.Path,
-		Network: &neofsNetwork{
-			key:        c.binPublicKey,
-			cnrClient:  c.cCli,
-			containers: c.cnrSrc,
-			network:    c.netMapSource,
-			header:     c.cfgObject.getSvc,
-		},
+		Logger:             c.log.With(zap.String("component", "metadata service")),
+		Path:               c.appCfg.Meta.Path,
+		Network:            neofsNet,
 		FlushBatchInterval: batchFlushInterval,
 	})
 	fatalOnErr(err)
 
-	// The service reads the chain's block and notification subscriptions, so
-	// the chain must stop delivering before the service stops reading them.
-	// Hence the service runs until the closer below stops it, rather than
-	// until the node's context is done like every other worker.
+	c.metaChains, err = sidechain.NewManager(sidechain.ManagerParams{
+		Logger:       c.log.With(zap.String("component", "metadata chain (SN)")),
+		Path:         c.appCfg.Meta.Path,
+		Address:      c.appCfg.Meta.Address,
+		FSChainMagic: uint32(fsChainProtocol.Network),
+		Protocol: metachaincore.ProtocolParams{
+			Committee:                   fsChainProtocol.StandbyCommittee,
+			Seeds:                       seedList,
+			MaxTraceableBlocks:          fsChainProtocol.MaxTraceableBlocks,
+			MaxValidUntilBlockIncrement: fsChainProtocol.MaxValidUntilBlockIncrement,
+		},
+		Containers:       neofsNet.listCurrent,
+		ContainerRemoved: neofsNet.isContainerRemoved,
+		OnStart:          func(id cid.ID, ch *sidechain.SideChain) { c.metaService.AddChain(id, ch) },
+		OnStop:           c.metaService.RemoveChain,
+		OnRemove:         c.metaService.DeleteContainer,
+	})
+	fatalOnErr(err)
+
+	update := func(event.Event) { c.metaChains.Update() }
+	addNewEpochAsyncNotificationHandler(c, update)
+	addNetmapChangedNotificationHandler(c, update)
+	subscribeToContainerCreation(c, func(cid.ID, user.ID) { c.metaChains.Update() })
+	subscribeToContainerRemoval(c, func(cid.ID, user.ID) { c.metaChains.Update() })
+
+	// The service reads subscriptions of the chains, so the chains must stop
+	// delivering before the service stops reading them. Hence the service runs
+	// until the closer below stops it, rather than until the node's context is
+	// done like every other worker.
 	metaCtx, stopMeta := context.WithCancel(context.Background())
 	c.workers = append(c.workers, newWorkerFromFunc(func(context.Context) {
+		c.metaChains.Start()
 		if err := c.metaService.Run(metaCtx); err != nil {
 			c.internalErr <- fmt.Errorf("meta data service error: %w", err)
 		}
 	}))
 	c.closers = append(c.closers, func() {
-		c.sidechain.Stop()
+		c.metaChains.Stop()
 		stopMeta()
 	})
-}
-
-func metadataChainHardforks() map[string]uint32 {
-	return map[string]uint32{
-		config.HFAspidochelone.String(): 0,
-		config.HFBasilisk.String():      0,
-		config.HFCockatrice.String():    0,
-		config.HFDomovoi.String():       0,
-		config.HFEchidna.String():       0,
-		config.HFFaun.String():          0,
-		config.HFGorgon.String():        0,
-	}
-}
-
-func applyMetachainDefaults(cfg *config.Config) {
-	appCfg := &cfg.ApplicationConfiguration
-
-	if appCfg.P2P.MaxPeers == 0 {
-		appCfg.P2P.MaxPeers = 100
-	}
-	if appCfg.P2P.AttemptConnPeers == 0 {
-		appCfg.P2P.AttemptConnPeers = appCfg.P2P.MinPeers + 10
-	}
-	if appCfg.P2P.DialTimeout == 0 {
-		appCfg.P2P.DialTimeout = time.Minute
-	}
-	if appCfg.P2P.ProtoTickInterval == 0 {
-		appCfg.P2P.ProtoTickInterval = 2 * time.Second
-	}
-	if appCfg.P2P.BroadcastTxsBatchDelay == 0 {
-		appCfg.P2P.BroadcastTxsBatchDelay = 5 * time.Millisecond
-	}
-	if appCfg.P2P.PingInterval == 0 {
-		appCfg.P2P.PingInterval = 30 * time.Second
-	}
-	if appCfg.P2P.PingTimeout == 0 {
-		appCfg.P2P.PingTimeout = time.Minute
-	}
-	if appCfg.RPC.MaxWebSocketClients == 0 {
-		appCfg.RPC.MaxWebSocketClients = 64
-	}
-	if appCfg.RPC.SessionPoolSize == 0 {
-		appCfg.RPC.SessionPoolSize = 20
-	}
-	if appCfg.RPC.MaxGasInvoke == 0 {
-		appCfg.RPC.MaxGasInvoke = fixedn.Fixed8(gas.DefaultBalance)
-	}
-
-	protocolCfg := &cfg.ProtocolConfiguration
-	if protocolCfg.MaxTraceableBlocks == 0 {
-		protocolCfg.MaxTraceableBlocks = 17280
-	}
-	if protocolCfg.MaxValidUntilBlockIncrement == 0 {
-		protocolCfg.MaxValidUntilBlockIncrement = 8640
-	}
-	if protocolCfg.P2PNotaryRequestPayloadPoolSize == 0 {
-		protocolCfg.P2PNotaryRequestPayloadPoolSize = 1000
-	}
 }

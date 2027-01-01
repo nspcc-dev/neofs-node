@@ -5,6 +5,7 @@ Changelog for NeoFS Node
 
 ### Added
 - Control service documentation (`docs/control-service.md`) highlighting local-only usage (#4421)
+- `neofs-cli control metachain` commands to inspect SN metadata chains
 - SN `netmap_status` metric with the node status in the network map (#4384)
 - Support for the dedicated `statistics` FS chain contract in IR, SN, and `neofs-adm`, SNs use it instead of `container` once migration is done (#4449)
 
@@ -38,10 +39,12 @@ Changelog for NeoFS Node
 - SN no longer verifies request signatures of payload chunks of objects that are PUT with their signature (#4440)
 - Aligned object GET and ReplicateV2 stream chunk size to 254 KiB (#4441)
 - Object EC info is now stored in fields instead of attributes (#4446)
+- SN runs a separate metadata chain for every container, all of them share a single `metadata.address`
 - SN object PUT handler no longer wastes memory for payload chunks' concatenation (#4462)
 - SN object PUT handler no longer re-encodes chunk requests for signature verification (#4464)
 
 ### Removed
+- SN's `metadata.p2p_addresses` and `metadata.rpc_addresses` config values
 - SN's `object.delete.tombstone_lifetime` config value support (#4409)
 - Direct `github.com/klauspost/compress` dependency (#4429)
 

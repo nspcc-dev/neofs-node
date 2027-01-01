@@ -13,8 +13,7 @@ func TestLoggerSection_Level(t *testing.T) {
 		emptyConfig := configtest.EmptyConfig(t)
 		require.Equal(t, "", emptyConfig.Meta.Path)
 		require.Zero(t, emptyConfig.Meta.SeedPort)
-		require.Nil(t, emptyConfig.Meta.P2PAddresses)
-		require.Nil(t, emptyConfig.Meta.RPCAddresses)
+		require.Equal(t, ":20334", emptyConfig.Meta.Address)
 	})
 
 	const path = "../../../../config/example/node"
@@ -22,8 +21,7 @@ func TestLoggerSection_Level(t *testing.T) {
 	var fileConfigTest = func(c *config.Config) {
 		require.Equal(t, "path/to/meta", c.Meta.Path)
 		require.Equal(t, uint16(20334), c.Meta.SeedPort)
-		require.Equal(t, []string{"node1:20334", "node2:20334"}, c.Meta.P2PAddresses)
-		require.Equal(t, []string{"localhost:30334"}, c.Meta.RPCAddresses)
+		require.Equal(t, "node1:20334", c.Meta.Address)
 	}
 
 	configtest.ForEachFileType(t, path, fileConfigTest)

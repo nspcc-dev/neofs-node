@@ -28,10 +28,19 @@ import (
 )
 
 const (
-	// notificationBuffSize is a nesessary buffer for neo-go's client proper
-	// notification work; it is required to always read notifications without
-	// any blocking or making additional RPC.
+	// notificationBuffSize is a size of the task queue shared by all the chains.
 	notificationBuffSize = 10000
+	// chainBuffSize is a size of the block and notification buffers, every
+	// chain has its own ones.
+	chainBuffSize = 1000
+)
+
+var (
+	// ErrDisabled is returned when metadata service is not configured.
+	ErrDisabled = errors.New("metadata service is disabled")
+	// ErrChainNotReady is returned when metadata chain of the container is
+	// either not running or not synchronized yet.
+	ErrChainNotReady = errors.New("metadata chain of the container is not ready")
 )
 
 type (
@@ -51,6 +60,8 @@ type (
 	MetaChain interface {
 		// Magic must return metadata chain magic number.
 		Magic() uint32
+		// Synced must check whether the chain is synchronized with the network.
+		Synced() bool
 		// Height must return actual chain height.
 		Height() uint32
 		// AddTx must add transaction to the chain without blocking.
@@ -90,10 +101,13 @@ type objectNotifier struct {
 }
 
 func (on *objectNotifier) subscribe(o object.Object, ch chan<- struct{}, h util.Uint256) {
+	var subBlock uint32
+	if c := on.metaSvc.getChain(o.GetContainerID()); c != nil {
+		subBlock = c.height.Load()
+	}
 	var (
-		subTime  = time.Now()
-		subBlock = on.metaSvc.chainHeight.Load()
-		addr     = o.Address()
+		subTime = time.Now()
+		addr    = o.Address()
 	)
 
 	on.m.Lock()
@@ -115,11 +129,10 @@ func (on *objectNotifier) unsubscribe(addr oid.Address) {
 	delete(on.subs, addr)
 }
 
-func (on *objectNotifier) notifyReceived(addr oid.Address) {
+func (on *objectNotifier) notifyReceived(ctx context.Context, addr oid.Address, currHeight uint32) {
 	var (
 		timeTook   time.Duration
 		blocksTook uint32
-		currHeight = on.metaSvc.chainHeight.Load()
 	)
 
 	on.m.Lock()
@@ -135,10 +148,14 @@ func (on *objectNotifier) notifyReceived(addr oid.Address) {
 
 	on.m.Unlock()
 
+	task := storageTask{addr: addr}
 	if ok {
-		on.metaSvc.taskQueue <- storageTask{addr: addr, o: &sub.objHeader}
-	} else {
-		on.metaSvc.taskQueue <- storageTask{addr: addr}
+		task.o = &sub.objHeader
+	}
+	select {
+	case on.metaSvc.taskQueue <- task:
+	case <-ctx.Done():
+		return
 	}
 
 	on.metaSvc.l.Debug("object notification received",
@@ -148,7 +165,20 @@ func (on *objectNotifier) notifyReceived(addr oid.Address) {
 		zap.String("txHash", sub.txH.StringLE()))
 }
 
-// Meta handles object meta information received from metadata chain and object
+// containerChain is a metadata chain of a single container.
+type containerChain struct {
+	MetaChain
+	cnr    cid.ID
+	l      *zap.Logger
+	height atomic.Uint32
+	bCh    chan *block.Header
+	evsCh  chan *state.ContainedNotificationEvent
+
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+// Meta handles object meta information received from metadata chains and object
 // storages. It must be created using [New].
 type Meta struct {
 	l       *zap.Logger
@@ -156,11 +186,8 @@ type Meta struct {
 
 	net NeoFSNetwork
 
-	chainHeight atomic.Uint32
-	chain       MetaChain
-	magicNumber uint32
-	bCh         chan *block.Header
-	evsCh       chan *state.ContainedNotificationEvent
+	chainsMtx sync.RWMutex
+	chains    map[cid.ID]*containerChain
 
 	batchFlushInterval time.Duration
 	taskQueue          chan storageTask
@@ -169,13 +196,10 @@ type Meta struct {
 	notifier *objectNotifier
 }
 
-const blockBuffSize = 10000
-
-// Parameters groups arguments for [New] call. Logger, Chain and Network
+// Parameters groups arguments for [New] call. Logger and Network
 // must not be nil, path must not be empty.
 type Parameters struct {
 	Logger             *zap.Logger
-	Chain              MetaChain
 	Path               string
 	Network            NeoFSNetwork
 	FlushBatchInterval time.Duration
@@ -184,9 +208,6 @@ type Parameters struct {
 func validatePrm(p Parameters) error {
 	if p.Logger == nil {
 		return errors.New("missing logger")
-	}
-	if p.Chain == nil {
-		return errors.New("missing metadata chain")
 	}
 	if p.Path == "" {
 		return errors.New("empty metadata path")
@@ -246,10 +267,8 @@ func New(p Parameters) (*Meta, error) {
 	}
 	m := &Meta{
 		l:                  p.Logger,
-		chain:              p.Chain,
 		net:                p.Network,
-		bCh:                make(chan *block.Header, blockBuffSize),
-		evsCh:              make(chan *state.ContainedNotificationEvent, notificationBuffSize),
+		chains:             make(map[cid.ID]*containerChain),
 		taskQueue:          make(chan storageTask, notificationBuffSize),
 		metabase:           metaDB,
 		batchFlushInterval: flushInterval,
@@ -262,19 +281,86 @@ func New(p Parameters) (*Meta, error) {
 	return m, nil
 }
 
-// MagicNumber returns metadata chain's magic number.
-func (m *Meta) MagicNumber() uint32 {
-	return m.chain.Magic()
+// AddChain starts handling events of the container's metadata chain. It must be
+// called when the chain is able to accept subscriptions, and before the first
+// new block, otherwise some objects can be missed. See also [Meta.RemoveChain].
+func (m *Meta) AddChain(cnr cid.ID, chain MetaChain) {
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &containerChain{
+		MetaChain: chain,
+		cnr:       cnr,
+		l:         m.l.With(zap.Stringer("cid", cnr)),
+		bCh:       make(chan *block.Header, chainBuffSize),
+		evsCh:     make(chan *state.ContainedNotificationEvent, chainBuffSize),
+		cancel:    cancel,
+	}
+	c.height.Store(chain.Height())
+	c.wg.Go(func() { m.blockHandler(ctx, c) })
+	c.wg.Go(func() { m.notificationHandler(ctx, c) })
+
+	m.chainsMtx.Lock()
+	m.chains[cnr] = c
+	m.chainsMtx.Unlock()
+
+	// c.bCh and c.evsCh are never closed since the chain writes into them.
+	chain.SubscribeForBlocks(c.bCh)
+	chain.SubscribeForNotifications(c.evsCh)
 }
 
-// Height returns current metadata chain block height.
-func (m *Meta) Height() uint32 {
-	return m.chain.Height()
+// RemoveChain stops handling events of the chain passed to [Meta.AddChain]. The
+// chain must be already stopped: it can hang if its events are not read.
+func (m *Meta) RemoveChain(cnr cid.ID) {
+	m.chainsMtx.Lock()
+	c := m.chains[cnr]
+	delete(m.chains, cnr)
+	m.chainsMtx.Unlock()
+
+	if c != nil {
+		c.cancel()
+		c.wg.Wait()
+	}
 }
 
-// TransactionTestInvocation validates transaction.
-func (m *Meta) TransactionTestInvocation(tx *transaction.Transaction) error {
-	return m.chain.TransactionTestInvocation(tx)
+// DeleteContainer deletes all the collected metadata of the container.
+func (m *Meta) DeleteContainer(cnr cid.ID) error {
+	return m.metabase.DeleteContainer(cnr)
+}
+
+func (m *Meta) getChain(cnr cid.ID) *containerChain {
+	m.chainsMtx.RLock()
+	defer m.chainsMtx.RUnlock()
+	return m.chains[cnr]
+}
+
+func (m *Meta) readyChain(cnr cid.ID) (*containerChain, error) {
+	if m == nil {
+		return nil, ErrDisabled
+	}
+	c := m.getChain(cnr)
+	if c == nil || !c.Synced() {
+		return nil, ErrChainNotReady
+	}
+	return c, nil
+}
+
+// ChainState returns magic number and current height of the container's metadata
+// chain. Returns [ErrChainNotReady] if the chain cannot be used now.
+func (m *Meta) ChainState(cnr cid.ID) (magic uint32, height uint32, err error) {
+	c, err := m.readyChain(cnr)
+	if err != nil {
+		return 0, 0, err
+	}
+	return c.Magic(), c.Height(), nil
+}
+
+// TransactionTestInvocation validates transaction in the container's metadata
+// chain. Returns [ErrChainNotReady] if the chain cannot be used now.
+func (m *Meta) TransactionTestInvocation(cnr cid.ID, tx *transaction.Transaction) error {
+	c, err := m.readyChain(cnr)
+	if err != nil {
+		return err
+	}
+	return c.TransactionTestInvocation(tx)
 }
 
 // IndexedSignature is indexed signature, pointing at place of signature's
@@ -285,12 +371,18 @@ type IndexedSignature struct {
 	Signature neofscrypto.Signature
 }
 
-// SubmitObjectPut sends transaction to metadata chain. Transaction must be
+// SubmitObjectPut sends transaction to the container's metadata chain. Returns
+// [ErrChainNotReady] if the chain cannot be used now. Transaction must be
 // completed excepting [transaction.Witness.InvocationScript] that will be
 // filled using provided signatures. signatures must be a two two-dimensional
 // array that corresponds to placement vectors for a container that tx was
 // made for. Signature optimized sorting is not this func's responsibility.
-func (m *Meta) SubmitObjectPut(tx *transaction.Transaction, signatures [][]IndexedSignature) error {
+func (m *Meta) SubmitObjectPut(cnr cid.ID, tx *transaction.Transaction, signatures [][]IndexedSignature) error {
+	c, err := m.readyChain(cnr)
+	if err != nil {
+		return err
+	}
+
 	var (
 		invokBuff = io.NewBufBinWriter()
 		writer    = invokBuff.BinWriter
@@ -317,35 +409,20 @@ func (m *Meta) SubmitObjectPut(tx *transaction.Transaction, signatures [][]Index
 	// TODO: add metric for this time or drop completly after performance is
 	// stabilized
 	now := time.Now()
-	err := m.chain.AddTx(tx)
+	err = c.AddTx(tx)
 	took := time.Since(now)
 	m.l.Debug("sent transaction to chain", zap.String("txHash", tx.Hash().StringLE()), zap.Duration("took", took), zap.Error(err))
 
 	return err
 }
 
-// Run starts notification handling. Must be called only on instances created
-// with [New]. Blocked until context is done. Cancelling the context stops
-// the service.
+// Run starts storing metadata received from the chains. Must be called only on
+// instances created with [New]. Blocked until context is done. Cancelling the
+// context stops the service. All the chains must be removed by that time.
 func (m *Meta) Run(ctx context.Context) error {
-	m.magicNumber = m.chain.Magic()
+	m.storager(ctx, m.taskQueue)
 
-	var wg sync.WaitGroup
-
-	wg.Go(func() { m.blockHandler(ctx, m.bCh) })
-	wg.Go(func() { m.notificationHandler(ctx, m.evsCh) })
-	wg.Go(func() { m.storager(ctx, m.taskQueue) })
-
-	m.chain.SubscribeForBlocks(m.bCh)
-	m.chain.SubscribeForNotifications(m.evsCh)
-
-	wg.Wait()
-
-	// m.bCh and m.evsCh stay open: the chain writes into them, and neo-go's
-	// Close waits only for its Run loop, not for the goroutine dispatching to
-	// subscribers, so their sends are never known to have stopped.
-	// m.taskQueue's only writers are the handlers above.
-	close(m.taskQueue)
+	// m.taskQueue stays open: there is no harm in a late write to it.
 
 	return m.metabase.Close()
 }

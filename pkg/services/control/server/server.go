@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"fmt"
 	"sync/atomic"
@@ -9,6 +10,8 @@ import (
 	"github.com/nspcc-dev/neofs-node/pkg/services/control"
 	"github.com/nspcc-dev/neofs-node/pkg/services/object/placement"
 	"github.com/nspcc-dev/neofs-node/pkg/services/replicator"
+	"github.com/nspcc-dev/neofs-node/pkg/services/sidechain"
+	cid "github.com/nspcc-dev/neofs-sdk-go/container/id"
 	"go.uber.org/zap"
 )
 
@@ -52,6 +55,15 @@ type NodeState interface {
 	IsLocalNodePublicKey([]byte) bool
 }
 
+// MetadataChains provides access to metadata chains the node takes part in.
+type MetadataChains interface {
+	// List returns state of all the chains.
+	List() []sidechain.ChainInfo
+	// CallRPC performs Neo JSON-RPC call in the container's chain. It must return
+	// [sidechain.ErrChainNotFound] if there is no such chain.
+	CallRPC(ctx context.Context, cnr cid.ID, method string, params []byte) ([]byte, error)
+}
+
 // Option of the Server's constructor.
 type Option func(*cfg)
 
@@ -69,6 +81,8 @@ type cfg struct {
 	nodeState NodeState
 
 	storage *engine.StorageEngine
+
+	metaChains MetadataChains
 }
 
 // New creates, initializes and returns new Server instance.
@@ -86,6 +100,12 @@ func New(key *ecdsa.PrivateKey, authorizedKeys [][]byte, healthChecker HealthChe
 		cfg: cfg,
 		log: l,
 	}
+}
+
+// SetMetadataChains enables operations with metadata chains. It must be called
+// before [Server.MarkReady].
+func (s *Server) SetMetadataChains(c MetadataChains) {
+	s.metaChains = c
 }
 
 // MarkReady marks server available. Before this call none of the other calls

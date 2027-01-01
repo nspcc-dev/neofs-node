@@ -7,12 +7,11 @@
 package control
 
 import (
+	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
+	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
-
-	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
-	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 )
 
 const (
@@ -1334,6 +1333,226 @@ func (x *ReviveObjectResponse) GetSignature() *Signature {
 	return nil
 }
 
+// ListMetadataChains request.
+type ListMetadataChainsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Body of the request message.
+	Body *ListMetadataChainsRequest_Body `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
+	// Body signature.
+	Signature     *Signature `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMetadataChainsRequest) Reset() {
+	*x = ListMetadataChainsRequest{}
+	mi := &file_pkg_services_control_service_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMetadataChainsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMetadataChainsRequest) ProtoMessage() {}
+
+func (x *ListMetadataChainsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pkg_services_control_service_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMetadataChainsRequest.ProtoReflect.Descriptor instead.
+func (*ListMetadataChainsRequest) Descriptor() ([]byte, []int) {
+	return file_pkg_services_control_service_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ListMetadataChainsRequest) GetBody() *ListMetadataChainsRequest_Body {
+	if x != nil {
+		return x.Body
+	}
+	return nil
+}
+
+func (x *ListMetadataChainsRequest) GetSignature() *Signature {
+	if x != nil {
+		return x.Signature
+	}
+	return nil
+}
+
+// ListMetadataChains response.
+type ListMetadataChainsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Body of the response message.
+	Body *ListMetadataChainsResponse_Body `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
+	// Body signature.
+	Signature     *Signature `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMetadataChainsResponse) Reset() {
+	*x = ListMetadataChainsResponse{}
+	mi := &file_pkg_services_control_service_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMetadataChainsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMetadataChainsResponse) ProtoMessage() {}
+
+func (x *ListMetadataChainsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_pkg_services_control_service_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMetadataChainsResponse.ProtoReflect.Descriptor instead.
+func (*ListMetadataChainsResponse) Descriptor() ([]byte, []int) {
+	return file_pkg_services_control_service_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ListMetadataChainsResponse) GetBody() *ListMetadataChainsResponse_Body {
+	if x != nil {
+		return x.Body
+	}
+	return nil
+}
+
+func (x *ListMetadataChainsResponse) GetSignature() *Signature {
+	if x != nil {
+		return x.Signature
+	}
+	return nil
+}
+
+// MetadataChainRPC request.
+type MetadataChainRPCRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Body of the request message.
+	Body *MetadataChainRPCRequest_Body `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
+	// Body signature.
+	Signature     *Signature `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MetadataChainRPCRequest) Reset() {
+	*x = MetadataChainRPCRequest{}
+	mi := &file_pkg_services_control_service_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MetadataChainRPCRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MetadataChainRPCRequest) ProtoMessage() {}
+
+func (x *MetadataChainRPCRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pkg_services_control_service_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MetadataChainRPCRequest.ProtoReflect.Descriptor instead.
+func (*MetadataChainRPCRequest) Descriptor() ([]byte, []int) {
+	return file_pkg_services_control_service_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *MetadataChainRPCRequest) GetBody() *MetadataChainRPCRequest_Body {
+	if x != nil {
+		return x.Body
+	}
+	return nil
+}
+
+func (x *MetadataChainRPCRequest) GetSignature() *Signature {
+	if x != nil {
+		return x.Signature
+	}
+	return nil
+}
+
+// MetadataChainRPC response.
+type MetadataChainRPCResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Body of the response message.
+	Body *MetadataChainRPCResponse_Body `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
+	// Body signature.
+	Signature     *Signature `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MetadataChainRPCResponse) Reset() {
+	*x = MetadataChainRPCResponse{}
+	mi := &file_pkg_services_control_service_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MetadataChainRPCResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MetadataChainRPCResponse) ProtoMessage() {}
+
+func (x *MetadataChainRPCResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_pkg_services_control_service_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MetadataChainRPCResponse.ProtoReflect.Descriptor instead.
+func (*MetadataChainRPCResponse) Descriptor() ([]byte, []int) {
+	return file_pkg_services_control_service_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *MetadataChainRPCResponse) GetBody() *MetadataChainRPCResponse_Body {
+	if x != nil {
+		return x.Body
+	}
+	return nil
+}
+
+func (x *MetadataChainRPCResponse) GetSignature() *Signature {
+	if x != nil {
+		return x.Signature
+	}
+	return nil
+}
+
 // Health check request body.
 type HealthCheckRequest_Body struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1343,7 +1562,7 @@ type HealthCheckRequest_Body struct {
 
 func (x *HealthCheckRequest_Body) Reset() {
 	*x = HealthCheckRequest_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[24]
+	mi := &file_pkg_services_control_service_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1355,7 +1574,7 @@ func (x *HealthCheckRequest_Body) String() string {
 func (*HealthCheckRequest_Body) ProtoMessage() {}
 
 func (x *HealthCheckRequest_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[24]
+	mi := &file_pkg_services_control_service_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1384,7 +1603,7 @@ type HealthCheckResponse_Body struct {
 
 func (x *HealthCheckResponse_Body) Reset() {
 	*x = HealthCheckResponse_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[25]
+	mi := &file_pkg_services_control_service_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1396,7 +1615,7 @@ func (x *HealthCheckResponse_Body) String() string {
 func (*HealthCheckResponse_Body) ProtoMessage() {}
 
 func (x *HealthCheckResponse_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[25]
+	mi := &file_pkg_services_control_service_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1437,7 +1656,7 @@ type SetNetmapStatusRequest_Body struct {
 
 func (x *SetNetmapStatusRequest_Body) Reset() {
 	*x = SetNetmapStatusRequest_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[26]
+	mi := &file_pkg_services_control_service_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1449,7 +1668,7 @@ func (x *SetNetmapStatusRequest_Body) String() string {
 func (*SetNetmapStatusRequest_Body) ProtoMessage() {}
 
 func (x *SetNetmapStatusRequest_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[26]
+	mi := &file_pkg_services_control_service_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1481,7 +1700,7 @@ type SetNetmapStatusResponse_Body struct {
 
 func (x *SetNetmapStatusResponse_Body) Reset() {
 	*x = SetNetmapStatusResponse_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[27]
+	mi := &file_pkg_services_control_service_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1493,7 +1712,7 @@ func (x *SetNetmapStatusResponse_Body) String() string {
 func (*SetNetmapStatusResponse_Body) ProtoMessage() {}
 
 func (x *SetNetmapStatusResponse_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[27]
+	mi := &file_pkg_services_control_service_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1521,7 +1740,7 @@ type DropObjectsRequest_Body struct {
 
 func (x *DropObjectsRequest_Body) Reset() {
 	*x = DropObjectsRequest_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[28]
+	mi := &file_pkg_services_control_service_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1533,7 +1752,7 @@ func (x *DropObjectsRequest_Body) String() string {
 func (*DropObjectsRequest_Body) ProtoMessage() {}
 
 func (x *DropObjectsRequest_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[28]
+	mi := &file_pkg_services_control_service_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1565,7 +1784,7 @@ type DropObjectsResponse_Body struct {
 
 func (x *DropObjectsResponse_Body) Reset() {
 	*x = DropObjectsResponse_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[29]
+	mi := &file_pkg_services_control_service_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1577,7 +1796,7 @@ func (x *DropObjectsResponse_Body) String() string {
 func (*DropObjectsResponse_Body) ProtoMessage() {}
 
 func (x *DropObjectsResponse_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[29]
+	mi := &file_pkg_services_control_service_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1602,7 +1821,7 @@ type ListShardsRequest_Body struct {
 
 func (x *ListShardsRequest_Body) Reset() {
 	*x = ListShardsRequest_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[30]
+	mi := &file_pkg_services_control_service_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1614,7 +1833,7 @@ func (x *ListShardsRequest_Body) String() string {
 func (*ListShardsRequest_Body) ProtoMessage() {}
 
 func (x *ListShardsRequest_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[30]
+	mi := &file_pkg_services_control_service_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1641,7 +1860,7 @@ type ListShardsResponse_Body struct {
 
 func (x *ListShardsResponse_Body) Reset() {
 	*x = ListShardsResponse_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[31]
+	mi := &file_pkg_services_control_service_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1653,7 +1872,7 @@ func (x *ListShardsResponse_Body) String() string {
 func (*ListShardsResponse_Body) ProtoMessage() {}
 
 func (x *ListShardsResponse_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[31]
+	mi := &file_pkg_services_control_service_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1685,7 +1904,7 @@ type ListObjectsRequest_Body struct {
 
 func (x *ListObjectsRequest_Body) Reset() {
 	*x = ListObjectsRequest_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[32]
+	mi := &file_pkg_services_control_service_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1697,7 +1916,7 @@ func (x *ListObjectsRequest_Body) String() string {
 func (*ListObjectsRequest_Body) ProtoMessage() {}
 
 func (x *ListObjectsRequest_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[32]
+	mi := &file_pkg_services_control_service_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1724,7 +1943,7 @@ type ListObjectsResponse_Body struct {
 
 func (x *ListObjectsResponse_Body) Reset() {
 	*x = ListObjectsResponse_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[33]
+	mi := &file_pkg_services_control_service_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1736,7 +1955,7 @@ func (x *ListObjectsResponse_Body) String() string {
 func (*ListObjectsResponse_Body) ProtoMessage() {}
 
 func (x *ListObjectsResponse_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[33]
+	mi := &file_pkg_services_control_service_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1774,7 +1993,7 @@ type SetShardModeRequest_Body struct {
 
 func (x *SetShardModeRequest_Body) Reset() {
 	*x = SetShardModeRequest_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[34]
+	mi := &file_pkg_services_control_service_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1786,7 +2005,7 @@ func (x *SetShardModeRequest_Body) String() string {
 func (*SetShardModeRequest_Body) ProtoMessage() {}
 
 func (x *SetShardModeRequest_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[34]
+	mi := &file_pkg_services_control_service_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1832,7 +2051,7 @@ type SetShardModeResponse_Body struct {
 
 func (x *SetShardModeResponse_Body) Reset() {
 	*x = SetShardModeResponse_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[35]
+	mi := &file_pkg_services_control_service_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1844,7 +2063,7 @@ func (x *SetShardModeResponse_Body) String() string {
 func (*SetShardModeResponse_Body) ProtoMessage() {}
 
 func (x *SetShardModeResponse_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[35]
+	mi := &file_pkg_services_control_service_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1875,7 +2094,7 @@ type DumpShardRequest_Body struct {
 
 func (x *DumpShardRequest_Body) Reset() {
 	*x = DumpShardRequest_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[36]
+	mi := &file_pkg_services_control_service_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1887,7 +2106,7 @@ func (x *DumpShardRequest_Body) String() string {
 func (*DumpShardRequest_Body) ProtoMessage() {}
 
 func (x *DumpShardRequest_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[36]
+	mi := &file_pkg_services_control_service_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1933,7 +2152,7 @@ type DumpShardResponse_Body struct {
 
 func (x *DumpShardResponse_Body) Reset() {
 	*x = DumpShardResponse_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[37]
+	mi := &file_pkg_services_control_service_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1945,7 +2164,7 @@ func (x *DumpShardResponse_Body) String() string {
 func (*DumpShardResponse_Body) ProtoMessage() {}
 
 func (x *DumpShardResponse_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[37]
+	mi := &file_pkg_services_control_service_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1976,7 +2195,7 @@ type RestoreShardRequest_Body struct {
 
 func (x *RestoreShardRequest_Body) Reset() {
 	*x = RestoreShardRequest_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[38]
+	mi := &file_pkg_services_control_service_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1988,7 +2207,7 @@ func (x *RestoreShardRequest_Body) String() string {
 func (*RestoreShardRequest_Body) ProtoMessage() {}
 
 func (x *RestoreShardRequest_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[38]
+	mi := &file_pkg_services_control_service_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2034,7 +2253,7 @@ type RestoreShardResponse_Body struct {
 
 func (x *RestoreShardResponse_Body) Reset() {
 	*x = RestoreShardResponse_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[39]
+	mi := &file_pkg_services_control_service_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2046,7 +2265,7 @@ func (x *RestoreShardResponse_Body) String() string {
 func (*RestoreShardResponse_Body) ProtoMessage() {}
 
 func (x *RestoreShardResponse_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[39]
+	mi := &file_pkg_services_control_service_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2075,7 +2294,7 @@ type EvacuateShardRequest_Body struct {
 
 func (x *EvacuateShardRequest_Body) Reset() {
 	*x = EvacuateShardRequest_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[40]
+	mi := &file_pkg_services_control_service_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2087,7 +2306,7 @@ func (x *EvacuateShardRequest_Body) String() string {
 func (*EvacuateShardRequest_Body) ProtoMessage() {}
 
 func (x *EvacuateShardRequest_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[40]
+	mi := &file_pkg_services_control_service_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2127,7 +2346,7 @@ type EvacuateShardResponse_Body struct {
 
 func (x *EvacuateShardResponse_Body) Reset() {
 	*x = EvacuateShardResponse_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[41]
+	mi := &file_pkg_services_control_service_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2139,7 +2358,7 @@ func (x *EvacuateShardResponse_Body) String() string {
 func (*EvacuateShardResponse_Body) ProtoMessage() {}
 
 func (x *EvacuateShardResponse_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[41]
+	mi := &file_pkg_services_control_service_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2173,7 +2392,7 @@ type FlushCacheRequest_Body struct {
 
 func (x *FlushCacheRequest_Body) Reset() {
 	*x = FlushCacheRequest_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[42]
+	mi := &file_pkg_services_control_service_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2185,7 +2404,7 @@ func (x *FlushCacheRequest_Body) String() string {
 func (*FlushCacheRequest_Body) ProtoMessage() {}
 
 func (x *FlushCacheRequest_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[42]
+	mi := &file_pkg_services_control_service_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2217,7 +2436,7 @@ type FlushCacheResponse_Body struct {
 
 func (x *FlushCacheResponse_Body) Reset() {
 	*x = FlushCacheResponse_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[43]
+	mi := &file_pkg_services_control_service_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2229,7 +2448,7 @@ func (x *FlushCacheResponse_Body) String() string {
 func (*FlushCacheResponse_Body) ProtoMessage() {}
 
 func (x *FlushCacheResponse_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[43]
+	mi := &file_pkg_services_control_service_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2256,7 +2475,7 @@ type ObjectStatusRequest_Body struct {
 
 func (x *ObjectStatusRequest_Body) Reset() {
 	*x = ObjectStatusRequest_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[44]
+	mi := &file_pkg_services_control_service_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2268,7 +2487,7 @@ func (x *ObjectStatusRequest_Body) String() string {
 func (*ObjectStatusRequest_Body) ProtoMessage() {}
 
 func (x *ObjectStatusRequest_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[44]
+	mi := &file_pkg_services_control_service_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2302,7 +2521,7 @@ type ObjectStatusResponse_Body struct {
 
 func (x *ObjectStatusResponse_Body) Reset() {
 	*x = ObjectStatusResponse_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[45]
+	mi := &file_pkg_services_control_service_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2314,7 +2533,7 @@ func (x *ObjectStatusResponse_Body) String() string {
 func (*ObjectStatusResponse_Body) ProtoMessage() {}
 
 func (x *ObjectStatusResponse_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[45]
+	mi := &file_pkg_services_control_service_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2350,7 +2569,7 @@ type ObjectStatusResponse_Body_Shard struct {
 
 func (x *ObjectStatusResponse_Body_Shard) Reset() {
 	*x = ObjectStatusResponse_Body_Shard{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[46]
+	mi := &file_pkg_services_control_service_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2362,7 +2581,7 @@ func (x *ObjectStatusResponse_Body_Shard) String() string {
 func (*ObjectStatusResponse_Body_Shard) ProtoMessage() {}
 
 func (x *ObjectStatusResponse_Body_Shard) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[46]
+	mi := &file_pkg_services_control_service_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2405,7 +2624,7 @@ type ObjectStatusResponse_Body_Shard_Status struct {
 
 func (x *ObjectStatusResponse_Body_Shard_Status) Reset() {
 	*x = ObjectStatusResponse_Body_Shard_Status{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[47]
+	mi := &file_pkg_services_control_service_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2417,7 +2636,7 @@ func (x *ObjectStatusResponse_Body_Shard_Status) String() string {
 func (*ObjectStatusResponse_Body_Shard_Status) ProtoMessage() {}
 
 func (x *ObjectStatusResponse_Body_Shard_Status) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[47]
+	mi := &file_pkg_services_control_service_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2458,7 +2677,7 @@ type ReviveObjectRequest_Body struct {
 
 func (x *ReviveObjectRequest_Body) Reset() {
 	*x = ReviveObjectRequest_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[48]
+	mi := &file_pkg_services_control_service_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2470,7 +2689,7 @@ func (x *ReviveObjectRequest_Body) String() string {
 func (*ReviveObjectRequest_Body) ProtoMessage() {}
 
 func (x *ReviveObjectRequest_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[48]
+	mi := &file_pkg_services_control_service_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2504,7 +2723,7 @@ type ReviveObjectResponse_Body struct {
 
 func (x *ReviveObjectResponse_Body) Reset() {
 	*x = ReviveObjectResponse_Body{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[49]
+	mi := &file_pkg_services_control_service_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2516,7 +2735,7 @@ func (x *ReviveObjectResponse_Body) String() string {
 func (*ReviveObjectResponse_Body) ProtoMessage() {}
 
 func (x *ReviveObjectResponse_Body) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[49]
+	mi := &file_pkg_services_control_service_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2552,7 +2771,7 @@ type ReviveObjectResponse_Body_Shard struct {
 
 func (x *ReviveObjectResponse_Body_Shard) Reset() {
 	*x = ReviveObjectResponse_Body_Shard{}
-	mi := &file_pkg_services_control_service_proto_msgTypes[50]
+	mi := &file_pkg_services_control_service_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2564,7 +2783,7 @@ func (x *ReviveObjectResponse_Body_Shard) String() string {
 func (*ReviveObjectResponse_Body_Shard) ProtoMessage() {}
 
 func (x *ReviveObjectResponse_Body_Shard) ProtoReflect() protoreflect.Message {
-	mi := &file_pkg_services_control_service_proto_msgTypes[50]
+	mi := &file_pkg_services_control_service_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2592,6 +2811,281 @@ func (x *ReviveObjectResponse_Body_Shard) GetStatus() string {
 		return x.Status
 	}
 	return ""
+}
+
+// Request body structure.
+type ListMetadataChainsRequest_Body struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMetadataChainsRequest_Body) Reset() {
+	*x = ListMetadataChainsRequest_Body{}
+	mi := &file_pkg_services_control_service_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMetadataChainsRequest_Body) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMetadataChainsRequest_Body) ProtoMessage() {}
+
+func (x *ListMetadataChainsRequest_Body) ProtoReflect() protoreflect.Message {
+	mi := &file_pkg_services_control_service_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMetadataChainsRequest_Body.ProtoReflect.Descriptor instead.
+func (*ListMetadataChainsRequest_Body) Descriptor() ([]byte, []int) {
+	return file_pkg_services_control_service_proto_rawDescGZIP(), []int{24, 0}
+}
+
+// Response body structure.
+type ListMetadataChainsResponse_Body struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Chains sorted by container ID.
+	Chains        []*ListMetadataChainsResponse_Body_Chain `protobuf:"bytes,1,rep,name=chains,proto3" json:"chains,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMetadataChainsResponse_Body) Reset() {
+	*x = ListMetadataChainsResponse_Body{}
+	mi := &file_pkg_services_control_service_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMetadataChainsResponse_Body) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMetadataChainsResponse_Body) ProtoMessage() {}
+
+func (x *ListMetadataChainsResponse_Body) ProtoReflect() protoreflect.Message {
+	mi := &file_pkg_services_control_service_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMetadataChainsResponse_Body.ProtoReflect.Descriptor instead.
+func (*ListMetadataChainsResponse_Body) Descriptor() ([]byte, []int) {
+	return file_pkg_services_control_service_proto_rawDescGZIP(), []int{25, 0}
+}
+
+func (x *ListMetadataChainsResponse_Body) GetChains() []*ListMetadataChainsResponse_Body_Chain {
+	if x != nil {
+		return x.Chains
+	}
+	return nil
+}
+
+// State of a single metadata chain.
+type ListMetadataChainsResponse_Body_Chain struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Container served by the chain.
+	ContainerId []byte `protobuf:"bytes,1,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
+	// Neo network magic of the chain.
+	Magic uint32 `protobuf:"varint,2,opt,name=magic,proto3" json:"magic,omitempty"`
+	// Current height.
+	Height uint32 `protobuf:"varint,3,opt,name=height,proto3" json:"height,omitempty"`
+	// Number of connected peers.
+	Peers uint32 `protobuf:"varint,4,opt,name=peers,proto3" json:"peers,omitempty"`
+	// Whether the chain is synchronized with the network.
+	Synced        bool `protobuf:"varint,5,opt,name=synced,proto3" json:"synced,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMetadataChainsResponse_Body_Chain) Reset() {
+	*x = ListMetadataChainsResponse_Body_Chain{}
+	mi := &file_pkg_services_control_service_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMetadataChainsResponse_Body_Chain) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMetadataChainsResponse_Body_Chain) ProtoMessage() {}
+
+func (x *ListMetadataChainsResponse_Body_Chain) ProtoReflect() protoreflect.Message {
+	mi := &file_pkg_services_control_service_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMetadataChainsResponse_Body_Chain.ProtoReflect.Descriptor instead.
+func (*ListMetadataChainsResponse_Body_Chain) Descriptor() ([]byte, []int) {
+	return file_pkg_services_control_service_proto_rawDescGZIP(), []int{25, 0, 0}
+}
+
+func (x *ListMetadataChainsResponse_Body_Chain) GetContainerId() []byte {
+	if x != nil {
+		return x.ContainerId
+	}
+	return nil
+}
+
+func (x *ListMetadataChainsResponse_Body_Chain) GetMagic() uint32 {
+	if x != nil {
+		return x.Magic
+	}
+	return 0
+}
+
+func (x *ListMetadataChainsResponse_Body_Chain) GetHeight() uint32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *ListMetadataChainsResponse_Body_Chain) GetPeers() uint32 {
+	if x != nil {
+		return x.Peers
+	}
+	return 0
+}
+
+func (x *ListMetadataChainsResponse_Body_Chain) GetSynced() bool {
+	if x != nil {
+		return x.Synced
+	}
+	return false
+}
+
+// Request body structure.
+type MetadataChainRPCRequest_Body struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Container served by the chain.
+	ContainerId []byte `protobuf:"bytes,1,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
+	// Neo RPC method.
+	Method string `protobuf:"bytes,2,opt,name=method,proto3" json:"method,omitempty"`
+	// JSON array of the method's parameters. Empty value means no parameters.
+	Params        []byte `protobuf:"bytes,3,opt,name=params,proto3" json:"params,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MetadataChainRPCRequest_Body) Reset() {
+	*x = MetadataChainRPCRequest_Body{}
+	mi := &file_pkg_services_control_service_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MetadataChainRPCRequest_Body) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MetadataChainRPCRequest_Body) ProtoMessage() {}
+
+func (x *MetadataChainRPCRequest_Body) ProtoReflect() protoreflect.Message {
+	mi := &file_pkg_services_control_service_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MetadataChainRPCRequest_Body.ProtoReflect.Descriptor instead.
+func (*MetadataChainRPCRequest_Body) Descriptor() ([]byte, []int) {
+	return file_pkg_services_control_service_proto_rawDescGZIP(), []int{26, 0}
+}
+
+func (x *MetadataChainRPCRequest_Body) GetContainerId() []byte {
+	if x != nil {
+		return x.ContainerId
+	}
+	return nil
+}
+
+func (x *MetadataChainRPCRequest_Body) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
+func (x *MetadataChainRPCRequest_Body) GetParams() []byte {
+	if x != nil {
+		return x.Params
+	}
+	return nil
+}
+
+// Response body structure.
+type MetadataChainRPCResponse_Body struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// JSON-RPC response, both successful and failed.
+	Response      []byte `protobuf:"bytes,1,opt,name=response,proto3" json:"response,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MetadataChainRPCResponse_Body) Reset() {
+	*x = MetadataChainRPCResponse_Body{}
+	mi := &file_pkg_services_control_service_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MetadataChainRPCResponse_Body) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MetadataChainRPCResponse_Body) ProtoMessage() {}
+
+func (x *MetadataChainRPCResponse_Body) ProtoReflect() protoreflect.Message {
+	mi := &file_pkg_services_control_service_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MetadataChainRPCResponse_Body.ProtoReflect.Descriptor instead.
+func (*MetadataChainRPCResponse_Body) Descriptor() ([]byte, []int) {
+	return file_pkg_services_control_service_proto_rawDescGZIP(), []int{27, 0}
+}
+
+func (x *MetadataChainRPCResponse_Body) GetResponse() []byte {
+	if x != nil {
+		return x.Response
+	}
+	return nil
 }
 
 var File_pkg_services_control_service_proto protoreflect.FileDescriptor
@@ -2726,7 +3220,34 @@ const file_pkg_services_control_service_proto_rawDesc = "" +
 	"\x06shards\x18\x01 \x03(\v2(.control.ReviveObjectResponse.Body.ShardR\x06shards\x1a:\n" +
 	"\x05Shard\x12\x19\n" +
 	"\bshard_id\x18\x01 \x01(\tR\ashardId\x12\x16\n" +
-	"\x06status\x18\x02 \x01(\tR\x06status2\x9c\a\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\"\x92\x01\n" +
+	"\x19ListMetadataChainsRequest\x12;\n" +
+	"\x04body\x18\x01 \x01(\v2'.control.ListMetadataChainsRequest.BodyR\x04body\x120\n" +
+	"\tsignature\x18\x02 \x01(\v2\x12.control.SignatureR\tsignature\x1a\x06\n" +
+	"\x04Body\"\xe6\x02\n" +
+	"\x1aListMetadataChainsResponse\x12<\n" +
+	"\x04body\x18\x01 \x01(\v2(.control.ListMetadataChainsResponse.BodyR\x04body\x120\n" +
+	"\tsignature\x18\x02 \x01(\v2\x12.control.SignatureR\tsignature\x1a\xd7\x01\n" +
+	"\x04Body\x12F\n" +
+	"\x06chains\x18\x01 \x03(\v2..control.ListMetadataChainsResponse.Body.ChainR\x06chains\x1a\x86\x01\n" +
+	"\x05Chain\x12!\n" +
+	"\fcontainer_id\x18\x01 \x01(\fR\vcontainerId\x12\x14\n" +
+	"\x05magic\x18\x02 \x01(\rR\x05magic\x12\x16\n" +
+	"\x06height\x18\x03 \x01(\rR\x06height\x12\x14\n" +
+	"\x05peers\x18\x04 \x01(\rR\x05peers\x12\x16\n" +
+	"\x06synced\x18\x05 \x01(\bR\x06synced\"\xe1\x01\n" +
+	"\x17MetadataChainRPCRequest\x129\n" +
+	"\x04body\x18\x01 \x01(\v2%.control.MetadataChainRPCRequest.BodyR\x04body\x120\n" +
+	"\tsignature\x18\x02 \x01(\v2\x12.control.SignatureR\tsignature\x1aY\n" +
+	"\x04Body\x12!\n" +
+	"\fcontainer_id\x18\x01 \x01(\fR\vcontainerId\x12\x16\n" +
+	"\x06method\x18\x02 \x01(\tR\x06method\x12\x16\n" +
+	"\x06params\x18\x03 \x01(\fR\x06params\"\xac\x01\n" +
+	"\x18MetadataChainRPCResponse\x12:\n" +
+	"\x04body\x18\x01 \x01(\v2&.control.MetadataChainRPCResponse.BodyR\x04body\x120\n" +
+	"\tsignature\x18\x02 \x01(\v2\x12.control.SignatureR\tsignature\x1a\"\n" +
+	"\x04Body\x12\x1a\n" +
+	"\bresponse\x18\x01 \x01(\fR\bresponse2\xd4\b\n" +
 	"\x0eControlService\x12H\n" +
 	"\vHealthCheck\x12\x1b.control.HealthCheckRequest\x1a\x1c.control.HealthCheckResponse\x12T\n" +
 	"\x0fSetNetmapStatus\x12\x1f.control.SetNetmapStatusRequest\x1a .control.SetNetmapStatusResponse\x12H\n" +
@@ -2741,7 +3262,9 @@ const file_pkg_services_control_service_proto_rawDesc = "" +
 	"\n" +
 	"FlushCache\x12\x1a.control.FlushCacheRequest\x1a\x1b.control.FlushCacheResponse\x12K\n" +
 	"\fObjectStatus\x12\x1c.control.ObjectStatusRequest\x1a\x1d.control.ObjectStatusResponse\x12K\n" +
-	"\fReviveObject\x12\x1c.control.ReviveObjectRequest\x1a\x1d.control.ReviveObjectResponseB6Z4github.com/nspcc-dev/neofs-node/pkg/services/controlb\x06proto3"
+	"\fReviveObject\x12\x1c.control.ReviveObjectRequest\x1a\x1d.control.ReviveObjectResponse\x12]\n" +
+	"\x12ListMetadataChains\x12\".control.ListMetadataChainsRequest\x1a#.control.ListMetadataChainsResponse\x12W\n" +
+	"\x10MetadataChainRPC\x12 .control.MetadataChainRPCRequest\x1a!.control.MetadataChainRPCResponseB6Z4github.com/nspcc-dev/neofs-node/pkg/services/controlb\x06proto3"
 
 var (
 	file_pkg_services_control_service_proto_rawDescOnce sync.Once
@@ -2755,7 +3278,7 @@ func file_pkg_services_control_service_proto_rawDescGZIP() []byte {
 	return file_pkg_services_control_service_proto_rawDescData
 }
 
-var file_pkg_services_control_service_proto_msgTypes = make([]protoimpl.MessageInfo, 51)
+var file_pkg_services_control_service_proto_msgTypes = make([]protoimpl.MessageInfo, 60)
 var file_pkg_services_control_service_proto_goTypes = []any{
 	(*HealthCheckRequest)(nil),                     // 0: control.HealthCheckRequest
 	(*HealthCheckResponse)(nil),                    // 1: control.HealthCheckResponse
@@ -2781,125 +3304,147 @@ var file_pkg_services_control_service_proto_goTypes = []any{
 	(*ObjectStatusResponse)(nil),                   // 21: control.ObjectStatusResponse
 	(*ReviveObjectRequest)(nil),                    // 22: control.ReviveObjectRequest
 	(*ReviveObjectResponse)(nil),                   // 23: control.ReviveObjectResponse
-	(*HealthCheckRequest_Body)(nil),                // 24: control.HealthCheckRequest.Body
-	(*HealthCheckResponse_Body)(nil),               // 25: control.HealthCheckResponse.Body
-	(*SetNetmapStatusRequest_Body)(nil),            // 26: control.SetNetmapStatusRequest.Body
-	(*SetNetmapStatusResponse_Body)(nil),           // 27: control.SetNetmapStatusResponse.Body
-	(*DropObjectsRequest_Body)(nil),                // 28: control.DropObjectsRequest.Body
-	(*DropObjectsResponse_Body)(nil),               // 29: control.DropObjectsResponse.Body
-	(*ListShardsRequest_Body)(nil),                 // 30: control.ListShardsRequest.Body
-	(*ListShardsResponse_Body)(nil),                // 31: control.ListShardsResponse.Body
-	(*ListObjectsRequest_Body)(nil),                // 32: control.ListObjectsRequest.Body
-	(*ListObjectsResponse_Body)(nil),               // 33: control.ListObjectsResponse.Body
-	(*SetShardModeRequest_Body)(nil),               // 34: control.SetShardModeRequest.Body
-	(*SetShardModeResponse_Body)(nil),              // 35: control.SetShardModeResponse.Body
-	(*DumpShardRequest_Body)(nil),                  // 36: control.DumpShardRequest.Body
-	(*DumpShardResponse_Body)(nil),                 // 37: control.DumpShardResponse.Body
-	(*RestoreShardRequest_Body)(nil),               // 38: control.RestoreShardRequest.Body
-	(*RestoreShardResponse_Body)(nil),              // 39: control.RestoreShardResponse.Body
-	(*EvacuateShardRequest_Body)(nil),              // 40: control.EvacuateShardRequest.Body
-	(*EvacuateShardResponse_Body)(nil),             // 41: control.EvacuateShardResponse.Body
-	(*FlushCacheRequest_Body)(nil),                 // 42: control.FlushCacheRequest.Body
-	(*FlushCacheResponse_Body)(nil),                // 43: control.FlushCacheResponse.Body
-	(*ObjectStatusRequest_Body)(nil),               // 44: control.ObjectStatusRequest.Body
-	(*ObjectStatusResponse_Body)(nil),              // 45: control.ObjectStatusResponse.Body
-	(*ObjectStatusResponse_Body_Shard)(nil),        // 46: control.ObjectStatusResponse.Body.Shard
-	(*ObjectStatusResponse_Body_Shard_Status)(nil), // 47: control.ObjectStatusResponse.Body.Shard.Status
-	(*ReviveObjectRequest_Body)(nil),               // 48: control.ReviveObjectRequest.Body
-	(*ReviveObjectResponse_Body)(nil),              // 49: control.ReviveObjectResponse.Body
-	(*ReviveObjectResponse_Body_Shard)(nil),        // 50: control.ReviveObjectResponse.Body.Shard
-	(*Signature)(nil),                              // 51: control.Signature
-	(NetmapStatus)(0),                              // 52: control.NetmapStatus
-	(HealthStatus)(0),                              // 53: control.HealthStatus
-	(*ShardInfo)(nil),                              // 54: control.ShardInfo
-	(ShardMode)(0),                                 // 55: control.ShardMode
+	(*ListMetadataChainsRequest)(nil),              // 24: control.ListMetadataChainsRequest
+	(*ListMetadataChainsResponse)(nil),             // 25: control.ListMetadataChainsResponse
+	(*MetadataChainRPCRequest)(nil),                // 26: control.MetadataChainRPCRequest
+	(*MetadataChainRPCResponse)(nil),               // 27: control.MetadataChainRPCResponse
+	(*HealthCheckRequest_Body)(nil),                // 28: control.HealthCheckRequest.Body
+	(*HealthCheckResponse_Body)(nil),               // 29: control.HealthCheckResponse.Body
+	(*SetNetmapStatusRequest_Body)(nil),            // 30: control.SetNetmapStatusRequest.Body
+	(*SetNetmapStatusResponse_Body)(nil),           // 31: control.SetNetmapStatusResponse.Body
+	(*DropObjectsRequest_Body)(nil),                // 32: control.DropObjectsRequest.Body
+	(*DropObjectsResponse_Body)(nil),               // 33: control.DropObjectsResponse.Body
+	(*ListShardsRequest_Body)(nil),                 // 34: control.ListShardsRequest.Body
+	(*ListShardsResponse_Body)(nil),                // 35: control.ListShardsResponse.Body
+	(*ListObjectsRequest_Body)(nil),                // 36: control.ListObjectsRequest.Body
+	(*ListObjectsResponse_Body)(nil),               // 37: control.ListObjectsResponse.Body
+	(*SetShardModeRequest_Body)(nil),               // 38: control.SetShardModeRequest.Body
+	(*SetShardModeResponse_Body)(nil),              // 39: control.SetShardModeResponse.Body
+	(*DumpShardRequest_Body)(nil),                  // 40: control.DumpShardRequest.Body
+	(*DumpShardResponse_Body)(nil),                 // 41: control.DumpShardResponse.Body
+	(*RestoreShardRequest_Body)(nil),               // 42: control.RestoreShardRequest.Body
+	(*RestoreShardResponse_Body)(nil),              // 43: control.RestoreShardResponse.Body
+	(*EvacuateShardRequest_Body)(nil),              // 44: control.EvacuateShardRequest.Body
+	(*EvacuateShardResponse_Body)(nil),             // 45: control.EvacuateShardResponse.Body
+	(*FlushCacheRequest_Body)(nil),                 // 46: control.FlushCacheRequest.Body
+	(*FlushCacheResponse_Body)(nil),                // 47: control.FlushCacheResponse.Body
+	(*ObjectStatusRequest_Body)(nil),               // 48: control.ObjectStatusRequest.Body
+	(*ObjectStatusResponse_Body)(nil),              // 49: control.ObjectStatusResponse.Body
+	(*ObjectStatusResponse_Body_Shard)(nil),        // 50: control.ObjectStatusResponse.Body.Shard
+	(*ObjectStatusResponse_Body_Shard_Status)(nil), // 51: control.ObjectStatusResponse.Body.Shard.Status
+	(*ReviveObjectRequest_Body)(nil),               // 52: control.ReviveObjectRequest.Body
+	(*ReviveObjectResponse_Body)(nil),              // 53: control.ReviveObjectResponse.Body
+	(*ReviveObjectResponse_Body_Shard)(nil),        // 54: control.ReviveObjectResponse.Body.Shard
+	(*ListMetadataChainsRequest_Body)(nil),         // 55: control.ListMetadataChainsRequest.Body
+	(*ListMetadataChainsResponse_Body)(nil),        // 56: control.ListMetadataChainsResponse.Body
+	(*ListMetadataChainsResponse_Body_Chain)(nil),  // 57: control.ListMetadataChainsResponse.Body.Chain
+	(*MetadataChainRPCRequest_Body)(nil),           // 58: control.MetadataChainRPCRequest.Body
+	(*MetadataChainRPCResponse_Body)(nil),          // 59: control.MetadataChainRPCResponse.Body
+	(*Signature)(nil),                              // 60: control.Signature
+	(NetmapStatus)(0),                              // 61: control.NetmapStatus
+	(HealthStatus)(0),                              // 62: control.HealthStatus
+	(*ShardInfo)(nil),                              // 63: control.ShardInfo
+	(ShardMode)(0),                                 // 64: control.ShardMode
 }
 var file_pkg_services_control_service_proto_depIdxs = []int32{
-	24, // 0: control.HealthCheckRequest.body:type_name -> control.HealthCheckRequest.Body
-	51, // 1: control.HealthCheckRequest.signature:type_name -> control.Signature
-	25, // 2: control.HealthCheckResponse.body:type_name -> control.HealthCheckResponse.Body
-	51, // 3: control.HealthCheckResponse.signature:type_name -> control.Signature
-	26, // 4: control.SetNetmapStatusRequest.body:type_name -> control.SetNetmapStatusRequest.Body
-	51, // 5: control.SetNetmapStatusRequest.signature:type_name -> control.Signature
-	27, // 6: control.SetNetmapStatusResponse.body:type_name -> control.SetNetmapStatusResponse.Body
-	51, // 7: control.SetNetmapStatusResponse.signature:type_name -> control.Signature
-	28, // 8: control.DropObjectsRequest.body:type_name -> control.DropObjectsRequest.Body
-	51, // 9: control.DropObjectsRequest.signature:type_name -> control.Signature
-	29, // 10: control.DropObjectsResponse.body:type_name -> control.DropObjectsResponse.Body
-	51, // 11: control.DropObjectsResponse.signature:type_name -> control.Signature
-	30, // 12: control.ListShardsRequest.body:type_name -> control.ListShardsRequest.Body
-	51, // 13: control.ListShardsRequest.signature:type_name -> control.Signature
-	31, // 14: control.ListShardsResponse.body:type_name -> control.ListShardsResponse.Body
-	51, // 15: control.ListShardsResponse.signature:type_name -> control.Signature
-	32, // 16: control.ListObjectsRequest.body:type_name -> control.ListObjectsRequest.Body
-	51, // 17: control.ListObjectsRequest.signature:type_name -> control.Signature
-	33, // 18: control.ListObjectsResponse.body:type_name -> control.ListObjectsResponse.Body
-	51, // 19: control.ListObjectsResponse.signature:type_name -> control.Signature
-	34, // 20: control.SetShardModeRequest.body:type_name -> control.SetShardModeRequest.Body
-	51, // 21: control.SetShardModeRequest.signature:type_name -> control.Signature
-	35, // 22: control.SetShardModeResponse.body:type_name -> control.SetShardModeResponse.Body
-	51, // 23: control.SetShardModeResponse.signature:type_name -> control.Signature
-	36, // 24: control.DumpShardRequest.body:type_name -> control.DumpShardRequest.Body
-	51, // 25: control.DumpShardRequest.signature:type_name -> control.Signature
-	37, // 26: control.DumpShardResponse.body:type_name -> control.DumpShardResponse.Body
-	51, // 27: control.DumpShardResponse.signature:type_name -> control.Signature
-	38, // 28: control.RestoreShardRequest.body:type_name -> control.RestoreShardRequest.Body
-	51, // 29: control.RestoreShardRequest.signature:type_name -> control.Signature
-	39, // 30: control.RestoreShardResponse.body:type_name -> control.RestoreShardResponse.Body
-	51, // 31: control.RestoreShardResponse.signature:type_name -> control.Signature
-	40, // 32: control.EvacuateShardRequest.body:type_name -> control.EvacuateShardRequest.Body
-	51, // 33: control.EvacuateShardRequest.signature:type_name -> control.Signature
-	41, // 34: control.EvacuateShardResponse.body:type_name -> control.EvacuateShardResponse.Body
-	51, // 35: control.EvacuateShardResponse.signature:type_name -> control.Signature
-	42, // 36: control.FlushCacheRequest.body:type_name -> control.FlushCacheRequest.Body
-	51, // 37: control.FlushCacheRequest.signature:type_name -> control.Signature
-	43, // 38: control.FlushCacheResponse.body:type_name -> control.FlushCacheResponse.Body
-	51, // 39: control.FlushCacheResponse.signature:type_name -> control.Signature
-	44, // 40: control.ObjectStatusRequest.body:type_name -> control.ObjectStatusRequest.Body
-	51, // 41: control.ObjectStatusRequest.signature:type_name -> control.Signature
-	45, // 42: control.ObjectStatusResponse.body:type_name -> control.ObjectStatusResponse.Body
-	51, // 43: control.ObjectStatusResponse.signature:type_name -> control.Signature
-	48, // 44: control.ReviveObjectRequest.body:type_name -> control.ReviveObjectRequest.Body
-	51, // 45: control.ReviveObjectRequest.signature:type_name -> control.Signature
-	49, // 46: control.ReviveObjectResponse.body:type_name -> control.ReviveObjectResponse.Body
-	51, // 47: control.ReviveObjectResponse.signature:type_name -> control.Signature
-	52, // 48: control.HealthCheckResponse.Body.netmap_status:type_name -> control.NetmapStatus
-	53, // 49: control.HealthCheckResponse.Body.health_status:type_name -> control.HealthStatus
-	52, // 50: control.SetNetmapStatusRequest.Body.status:type_name -> control.NetmapStatus
-	54, // 51: control.ListShardsResponse.Body.shards:type_name -> control.ShardInfo
-	55, // 52: control.SetShardModeRequest.Body.mode:type_name -> control.ShardMode
-	46, // 53: control.ObjectStatusResponse.Body.shards:type_name -> control.ObjectStatusResponse.Body.Shard
-	47, // 54: control.ObjectStatusResponse.Body.Shard.storages:type_name -> control.ObjectStatusResponse.Body.Shard.Status
-	50, // 55: control.ReviveObjectResponse.Body.shards:type_name -> control.ReviveObjectResponse.Body.Shard
-	0,  // 56: control.ControlService.HealthCheck:input_type -> control.HealthCheckRequest
-	2,  // 57: control.ControlService.SetNetmapStatus:input_type -> control.SetNetmapStatusRequest
-	4,  // 58: control.ControlService.DropObjects:input_type -> control.DropObjectsRequest
-	6,  // 59: control.ControlService.ListShards:input_type -> control.ListShardsRequest
-	8,  // 60: control.ControlService.ListObjects:input_type -> control.ListObjectsRequest
-	10, // 61: control.ControlService.SetShardMode:input_type -> control.SetShardModeRequest
-	12, // 62: control.ControlService.DumpShard:input_type -> control.DumpShardRequest
-	14, // 63: control.ControlService.RestoreShard:input_type -> control.RestoreShardRequest
-	16, // 64: control.ControlService.EvacuateShard:input_type -> control.EvacuateShardRequest
-	18, // 65: control.ControlService.FlushCache:input_type -> control.FlushCacheRequest
-	20, // 66: control.ControlService.ObjectStatus:input_type -> control.ObjectStatusRequest
-	22, // 67: control.ControlService.ReviveObject:input_type -> control.ReviveObjectRequest
-	1,  // 68: control.ControlService.HealthCheck:output_type -> control.HealthCheckResponse
-	3,  // 69: control.ControlService.SetNetmapStatus:output_type -> control.SetNetmapStatusResponse
-	5,  // 70: control.ControlService.DropObjects:output_type -> control.DropObjectsResponse
-	7,  // 71: control.ControlService.ListShards:output_type -> control.ListShardsResponse
-	9,  // 72: control.ControlService.ListObjects:output_type -> control.ListObjectsResponse
-	11, // 73: control.ControlService.SetShardMode:output_type -> control.SetShardModeResponse
-	13, // 74: control.ControlService.DumpShard:output_type -> control.DumpShardResponse
-	15, // 75: control.ControlService.RestoreShard:output_type -> control.RestoreShardResponse
-	17, // 76: control.ControlService.EvacuateShard:output_type -> control.EvacuateShardResponse
-	19, // 77: control.ControlService.FlushCache:output_type -> control.FlushCacheResponse
-	21, // 78: control.ControlService.ObjectStatus:output_type -> control.ObjectStatusResponse
-	23, // 79: control.ControlService.ReviveObject:output_type -> control.ReviveObjectResponse
-	68, // [68:80] is the sub-list for method output_type
-	56, // [56:68] is the sub-list for method input_type
-	56, // [56:56] is the sub-list for extension type_name
-	56, // [56:56] is the sub-list for extension extendee
-	0,  // [0:56] is the sub-list for field type_name
+	28, // 0: control.HealthCheckRequest.body:type_name -> control.HealthCheckRequest.Body
+	60, // 1: control.HealthCheckRequest.signature:type_name -> control.Signature
+	29, // 2: control.HealthCheckResponse.body:type_name -> control.HealthCheckResponse.Body
+	60, // 3: control.HealthCheckResponse.signature:type_name -> control.Signature
+	30, // 4: control.SetNetmapStatusRequest.body:type_name -> control.SetNetmapStatusRequest.Body
+	60, // 5: control.SetNetmapStatusRequest.signature:type_name -> control.Signature
+	31, // 6: control.SetNetmapStatusResponse.body:type_name -> control.SetNetmapStatusResponse.Body
+	60, // 7: control.SetNetmapStatusResponse.signature:type_name -> control.Signature
+	32, // 8: control.DropObjectsRequest.body:type_name -> control.DropObjectsRequest.Body
+	60, // 9: control.DropObjectsRequest.signature:type_name -> control.Signature
+	33, // 10: control.DropObjectsResponse.body:type_name -> control.DropObjectsResponse.Body
+	60, // 11: control.DropObjectsResponse.signature:type_name -> control.Signature
+	34, // 12: control.ListShardsRequest.body:type_name -> control.ListShardsRequest.Body
+	60, // 13: control.ListShardsRequest.signature:type_name -> control.Signature
+	35, // 14: control.ListShardsResponse.body:type_name -> control.ListShardsResponse.Body
+	60, // 15: control.ListShardsResponse.signature:type_name -> control.Signature
+	36, // 16: control.ListObjectsRequest.body:type_name -> control.ListObjectsRequest.Body
+	60, // 17: control.ListObjectsRequest.signature:type_name -> control.Signature
+	37, // 18: control.ListObjectsResponse.body:type_name -> control.ListObjectsResponse.Body
+	60, // 19: control.ListObjectsResponse.signature:type_name -> control.Signature
+	38, // 20: control.SetShardModeRequest.body:type_name -> control.SetShardModeRequest.Body
+	60, // 21: control.SetShardModeRequest.signature:type_name -> control.Signature
+	39, // 22: control.SetShardModeResponse.body:type_name -> control.SetShardModeResponse.Body
+	60, // 23: control.SetShardModeResponse.signature:type_name -> control.Signature
+	40, // 24: control.DumpShardRequest.body:type_name -> control.DumpShardRequest.Body
+	60, // 25: control.DumpShardRequest.signature:type_name -> control.Signature
+	41, // 26: control.DumpShardResponse.body:type_name -> control.DumpShardResponse.Body
+	60, // 27: control.DumpShardResponse.signature:type_name -> control.Signature
+	42, // 28: control.RestoreShardRequest.body:type_name -> control.RestoreShardRequest.Body
+	60, // 29: control.RestoreShardRequest.signature:type_name -> control.Signature
+	43, // 30: control.RestoreShardResponse.body:type_name -> control.RestoreShardResponse.Body
+	60, // 31: control.RestoreShardResponse.signature:type_name -> control.Signature
+	44, // 32: control.EvacuateShardRequest.body:type_name -> control.EvacuateShardRequest.Body
+	60, // 33: control.EvacuateShardRequest.signature:type_name -> control.Signature
+	45, // 34: control.EvacuateShardResponse.body:type_name -> control.EvacuateShardResponse.Body
+	60, // 35: control.EvacuateShardResponse.signature:type_name -> control.Signature
+	46, // 36: control.FlushCacheRequest.body:type_name -> control.FlushCacheRequest.Body
+	60, // 37: control.FlushCacheRequest.signature:type_name -> control.Signature
+	47, // 38: control.FlushCacheResponse.body:type_name -> control.FlushCacheResponse.Body
+	60, // 39: control.FlushCacheResponse.signature:type_name -> control.Signature
+	48, // 40: control.ObjectStatusRequest.body:type_name -> control.ObjectStatusRequest.Body
+	60, // 41: control.ObjectStatusRequest.signature:type_name -> control.Signature
+	49, // 42: control.ObjectStatusResponse.body:type_name -> control.ObjectStatusResponse.Body
+	60, // 43: control.ObjectStatusResponse.signature:type_name -> control.Signature
+	52, // 44: control.ReviveObjectRequest.body:type_name -> control.ReviveObjectRequest.Body
+	60, // 45: control.ReviveObjectRequest.signature:type_name -> control.Signature
+	53, // 46: control.ReviveObjectResponse.body:type_name -> control.ReviveObjectResponse.Body
+	60, // 47: control.ReviveObjectResponse.signature:type_name -> control.Signature
+	55, // 48: control.ListMetadataChainsRequest.body:type_name -> control.ListMetadataChainsRequest.Body
+	60, // 49: control.ListMetadataChainsRequest.signature:type_name -> control.Signature
+	56, // 50: control.ListMetadataChainsResponse.body:type_name -> control.ListMetadataChainsResponse.Body
+	60, // 51: control.ListMetadataChainsResponse.signature:type_name -> control.Signature
+	58, // 52: control.MetadataChainRPCRequest.body:type_name -> control.MetadataChainRPCRequest.Body
+	60, // 53: control.MetadataChainRPCRequest.signature:type_name -> control.Signature
+	59, // 54: control.MetadataChainRPCResponse.body:type_name -> control.MetadataChainRPCResponse.Body
+	60, // 55: control.MetadataChainRPCResponse.signature:type_name -> control.Signature
+	61, // 56: control.HealthCheckResponse.Body.netmap_status:type_name -> control.NetmapStatus
+	62, // 57: control.HealthCheckResponse.Body.health_status:type_name -> control.HealthStatus
+	61, // 58: control.SetNetmapStatusRequest.Body.status:type_name -> control.NetmapStatus
+	63, // 59: control.ListShardsResponse.Body.shards:type_name -> control.ShardInfo
+	64, // 60: control.SetShardModeRequest.Body.mode:type_name -> control.ShardMode
+	50, // 61: control.ObjectStatusResponse.Body.shards:type_name -> control.ObjectStatusResponse.Body.Shard
+	51, // 62: control.ObjectStatusResponse.Body.Shard.storages:type_name -> control.ObjectStatusResponse.Body.Shard.Status
+	54, // 63: control.ReviveObjectResponse.Body.shards:type_name -> control.ReviveObjectResponse.Body.Shard
+	57, // 64: control.ListMetadataChainsResponse.Body.chains:type_name -> control.ListMetadataChainsResponse.Body.Chain
+	0,  // 65: control.ControlService.HealthCheck:input_type -> control.HealthCheckRequest
+	2,  // 66: control.ControlService.SetNetmapStatus:input_type -> control.SetNetmapStatusRequest
+	4,  // 67: control.ControlService.DropObjects:input_type -> control.DropObjectsRequest
+	6,  // 68: control.ControlService.ListShards:input_type -> control.ListShardsRequest
+	8,  // 69: control.ControlService.ListObjects:input_type -> control.ListObjectsRequest
+	10, // 70: control.ControlService.SetShardMode:input_type -> control.SetShardModeRequest
+	12, // 71: control.ControlService.DumpShard:input_type -> control.DumpShardRequest
+	14, // 72: control.ControlService.RestoreShard:input_type -> control.RestoreShardRequest
+	16, // 73: control.ControlService.EvacuateShard:input_type -> control.EvacuateShardRequest
+	18, // 74: control.ControlService.FlushCache:input_type -> control.FlushCacheRequest
+	20, // 75: control.ControlService.ObjectStatus:input_type -> control.ObjectStatusRequest
+	22, // 76: control.ControlService.ReviveObject:input_type -> control.ReviveObjectRequest
+	24, // 77: control.ControlService.ListMetadataChains:input_type -> control.ListMetadataChainsRequest
+	26, // 78: control.ControlService.MetadataChainRPC:input_type -> control.MetadataChainRPCRequest
+	1,  // 79: control.ControlService.HealthCheck:output_type -> control.HealthCheckResponse
+	3,  // 80: control.ControlService.SetNetmapStatus:output_type -> control.SetNetmapStatusResponse
+	5,  // 81: control.ControlService.DropObjects:output_type -> control.DropObjectsResponse
+	7,  // 82: control.ControlService.ListShards:output_type -> control.ListShardsResponse
+	9,  // 83: control.ControlService.ListObjects:output_type -> control.ListObjectsResponse
+	11, // 84: control.ControlService.SetShardMode:output_type -> control.SetShardModeResponse
+	13, // 85: control.ControlService.DumpShard:output_type -> control.DumpShardResponse
+	15, // 86: control.ControlService.RestoreShard:output_type -> control.RestoreShardResponse
+	17, // 87: control.ControlService.EvacuateShard:output_type -> control.EvacuateShardResponse
+	19, // 88: control.ControlService.FlushCache:output_type -> control.FlushCacheResponse
+	21, // 89: control.ControlService.ObjectStatus:output_type -> control.ObjectStatusResponse
+	23, // 90: control.ControlService.ReviveObject:output_type -> control.ReviveObjectResponse
+	25, // 91: control.ControlService.ListMetadataChains:output_type -> control.ListMetadataChainsResponse
+	27, // 92: control.ControlService.MetadataChainRPC:output_type -> control.MetadataChainRPCResponse
+	79, // [79:93] is the sub-list for method output_type
+	65, // [65:79] is the sub-list for method input_type
+	65, // [65:65] is the sub-list for extension type_name
+	65, // [65:65] is the sub-list for extension extendee
+	0,  // [0:65] is the sub-list for field type_name
 }
 
 func init() { file_pkg_services_control_service_proto_init() }
@@ -2914,7 +3459,7 @@ func file_pkg_services_control_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_pkg_services_control_service_proto_rawDesc), len(file_pkg_services_control_service_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   51,
+			NumMessages:   60,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

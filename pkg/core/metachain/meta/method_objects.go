@@ -59,8 +59,8 @@ func (m *objectMeta) parse(ic *interop.Context, metaInfo []stackitem.MapElement)
 	if err != nil {
 		panic("incorrect vub")
 	}
-	if vub <= ic.BlockHeight()+1 {
-		panic(fmt.Sprintf("incorrect vub: object cannot be accepted: %d <= %d (current height)", vub, ic.BlockHeight()+1))
+	if vub <= ic.PersistedBlockHeight()+1 {
+		panic(fmt.Sprintf("incorrect vub: object cannot be accepted: %d <= %d (current height)", vub, ic.PersistedBlockHeight()+1))
 	}
 
 	magic, err := stackitem.ToInt64(requiredInMap(metaInfo, "network"))
